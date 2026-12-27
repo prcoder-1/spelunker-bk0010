@@ -35,6 +35,8 @@ extern uint8_t zp[256];
 #define SHALF     zp[0x74]  /* половина пещеры по горизонтали: 0/1 */
 #define VFINE     zp[0x75]  /* тонкая вертикальная прокрутка (= VSCROL) */
 #define HSCR      zp[0x76]  /* кадры горизонтальной прокрутки */
+/* шаги 2..40 из 41 (после hscroll_step): на БК логика в них стоит */
+#define SCROLLING ((uint8_t)(HSCR - 1) < 0x27)
 #define SCRUP     zp[0x77]  /* строки плавной прокрутки вверх */
 #define SCRDN     zp[0x78]  /* ... вниз */
 #define HFINE     zp[0x79]  /* HSCROL */

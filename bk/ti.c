@@ -32,6 +32,7 @@ static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
 #define ISA ((uint8_t *)0176400)  /* (int8)символ + 0200 -> анимированный (tiasm.s) */
 
 static uint8_t drawn_v;         /* VFINE нарисованного поля */
+static uint8_t tr_on, tr_prep;  /* переход: был вывод; другая экранная страница подготовлена */
 static uint16_t dlms[24];       /* lms нарисованного поля */
 static uint16_t plms[24];       /* lms, к которым приведены dirty и amask */
 static int16_t acc_dx;          /* сдвиг окна после вывода: столбцы, строки (acc_ok — известен) */
@@ -67,12 +68,13 @@ struct sd sdt[NSPR];
 uint8_t rspr[24], rjlo[24], rjhi[24];   /* спрайты, задевающие строку поля, и их столбцы */
 static uint8_t mdat[3][12];             /* ракеты M1..M3: (PMM << сдвиг) & $C0 по строкам y0..y1 */
 
-void draw_full(uint8_t v);              /* tiasm.s */
+void draw_full(uint8_t v, uint8_t j0, uint8_t n);  /* tiasm.s: столбцы j0..j0+n-1 */
 void draw_dirty(uint8_t v);
 uint8_t glyph_diff(uint8_t *gd);
-void hshift(int16_t dx);
+void hshift(int16_t dx, uint8_t to2);
 void lcopy(uint16_t dst, uint16_t src);
 void lclear(uint16_t a);
+void scr_prep(void);
 void mask_shift(uint8_t *m, int16_t dx);
 void amask_rect(uint8_t i0, uint8_t i1, uint8_t j0, uint8_t j1);
 void anim_dirty(void);
@@ -468,8 +470,9 @@ static void crows_move(int8_t k)
     }
 }
 
-/* fetch сдвинул окно карты: dirty и amask — к новым строкам want */
-static void track_move(void)
+/* fetch сдвинул окно карты: dirty и amask — к новым строкам want (light — переход после первого
+   вывода: dirty пуст, amask заново после него) */
+static void track_move(uint8_t light)
 {
     int8_t k = 0;
     int16_t dx = NOSHIFT;
@@ -478,6 +481,7 @@ static void track_move(void)
         dx = fshift;                /* plms — lms до fetch */
         if (dx == NOSHIFT) dx = lms_shift(plms, &k);
     }
+    fshift = 0;                     /* fetch копит сдвиг до сюда */
     for (uint8_t i = 0; i < 24; ++i) plms[i] = lms[i];
     if (dx == NOSHIFT || (k && dx))
     {
@@ -488,6 +492,7 @@ static void track_move(void)
     if (k == 0) acc_dx += dx;
     else if (acc_dx == 0) acc_k = (int8_t)(acc_k + k);
     else acc_ok = 0;
+    if (light && k == 0) return;
     if (k)
     {
         rows_move(dirty, drow, k);
@@ -542,6 +547,23 @@ static void do_roll(int16_t dy, uint8_t v)
     lclear(laddr(194, r1));
 }
 
+/* переход на БК-0011М: сдвинутая копия поля — в другую экранную страницу (подготовить её
+   один раз за переход), она и станет видна */
+static uint8_t scr_to2(void)
+{
+    if (!is_bk11) return 0;
+    if (!tr_prep) scr_prep();
+    tr_prep = 1;
+    return 1;
+}
+
+/* рабочей (окно 040000) сделать другую страницу; видна станет по scr_show */
+static void scr_swap(void)
+{
+    scr6 ^= 1;
+    *(volatile uint16_t *)0177716 = scr6 ? MEMREG6 : MEMREG5;
+}
+
 /* сдвиг на dx столбцов: открывшиеся столбцы */
 static void mark_cols(int16_t dx)
 {
@@ -558,6 +580,7 @@ static void mark_cols(int16_t dx)
 void ti_frame(uint8_t draw)
 {
     uint8_t v = VFINE & 7;
+    uint8_t scr = SCROLLING;        /* логика стоит: без столкновений; спрайты — в первом выводе */
 
     if (rflags & RF_CHARS)
     {
@@ -567,10 +590,17 @@ void ti_frame(uint8_t draw)
     if (rflags & RF_MOVED)
     {
         rflags &= (uint8_t)~RF_MOVED;
-        track_move();
+        track_move(scr & tr_on);
     }
-    collide();
+    if (!scr) collide();
     if (!draw) return;
+    uint8_t tr_end = 0;
+    if (!scr && tr_on)              /* конец перехода: всё заново, в скрытой странице */
+    {
+        tr_end = tr_prep;
+        tr_on = tr_prep = 0;
+        rflags |= RF_FULL | RF_ANIM;
+    }
 
     uint8_t mode = 0;               /* 1 — рулон на dy строк, 2 — ещё и сдвиг на dx столбцов */
     int16_t dx = 0, dy = 0;
@@ -593,6 +623,18 @@ void ti_frame(uint8_t draw)
             else mode = 2;
         }
     }
+    if ((scr & tr_on) && mode == 2 && dy == 0)  /* переход после первого вывода: сдвиг и новые столбцы */
+    {
+        uint8_t to2 = scr_to2();
+        hshift(dx, to2);
+        if (to2) scr_swap();
+        if (dx > 0) draw_full(v, (uint8_t)(48 - dx), (uint8_t)dx);
+        else draw_full(v, 0, (uint8_t)-dx);
+        if (to2) scr_show();
+        for (uint8_t i = 0; i < 24; ++i) dlms[i] = lms[i];
+        acc_dx = 0;
+        return;
+    }
 
     spr_scan(0, (uint8_t)(PY - 2), 25, hposp[0], 8, pm + 0x100, pm + 0x200, 0xFF);
     spr_scan(1, (uint8_t)(P2Y - 2), 22, hposp[2], 8, pm + 0x300, 0, 0xFF);
@@ -608,11 +650,16 @@ void ti_frame(uint8_t draw)
         find_anim();
     }
 
-    uint8_t anyg = glyph_diff(gdb);
+    uint8_t anyg = glyph_diff(gdb), to2 = 0;
 
     if (rflags & RF_FULL)
     {
-        draw_full(v);
+        if (tr_end)
+        {
+            scr_swap();
+            to2 = 1;
+        }
+        draw_full(v, 0, 48);
         for (uint8_t k = 0; k < 144; ++k) dirty[k] = 0;
         for (uint8_t i = 0; i < 24; ++i) drow[i] = 0;
         for (uint8_t n = 0; n < NSPR; ++n) mark_spr(&sp[n], v, 0, 0);
@@ -623,17 +670,22 @@ void ti_frame(uint8_t draw)
         if (dy) do_roll(dy, v);
         if (mode == 2)
         {
-            hshift(dx);
+            if (scr) to2 = scr_to2();
+            hshift(dx, to2);
+            if (to2) scr_swap();
             mark_cols(dx);
         }
-        for (uint8_t n = 0; n < NSPR; ++n)
+        if (!(scr & tr_on))
         {
-            struct spr *p = &sp[n], *o = &sp_old[n];
-            if (!mode && p->sum == o->sum && p->y0 == o->y0 && p->y1 == o->y1 && p->h == o->h) continue;
-            mark_spr(o, v, dy, dx);
-            mark_spr(p, v, 0, 0);
+            for (uint8_t n = 0; n < NSPR; ++n)
+            {
+                struct spr *p = &sp[n], *o = &sp_old[n];
+                if (!mode && p->sum == o->sum && p->y0 == o->y0 && p->y1 == o->y1 && p->h == o->h) continue;
+                mark_spr(o, v, dy, dx);
+                mark_spr(p, v, 0, 0);
+            }
+            if (anyg) anim_dirty();
         }
-        if (anyg) anim_dirty();
     }
     for (uint8_t i = 0; i < 24; ++i) dlms[i] = lms[i];
     acc_dx = 0;
@@ -641,6 +693,8 @@ void ti_frame(uint8_t draw)
     acc_ok = 1;
     drawn_v = v;
     draw_dirty(v);
+    if (to2) scr_show();
     for (uint8_t n = 0; n < NSPR; ++n) sp_old[n] = sp[n];
-    draw_status();
+    if (scr) tr_on = 1;             /* строка состояния — после перехода (в другой странице — копия) */
+    else draw_status();
 }

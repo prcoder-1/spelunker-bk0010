@@ -32,7 +32,7 @@ ifeq ($(TARGET),smk)
 CFLAGS+=-DSMK
 KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
 HI_SRC=hihdr.s hiasm.s game1.c game2.c game3.c gen/imgb.s
-TI_SRC=tihdr.s tiasm.s pfhit.s ti.c coll.c
+TI_SRC=tihdr.s tiasm.s pfhit.s ti.c coll.c tiscr.s
 ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(IMG)
 else ifeq ($(TARGET),bk10)
 ALL=$(BIN) $(IMG)
@@ -85,6 +85,7 @@ $(B)/HI.out: $(HI_OBJ) hi.ld $(B)/kernel.out
 $(B)/TI.out: $(TI_OBJ) ti.ld $(B)/kernel.out
 	$(LD) -T ti.ld -R $(B)/kernel.out -Map $(B)/TI.map -o $@ $(TI_OBJ) $(LIBGCC)
 	@python3 tools/mkbin.py --check $@ 0o120000 0o160000
+	@python3 tools/mkbin.py --above $@ _tiscr_beg 0o140000   # tiscr.s работает и в режиме СМК ОЗУ11
 
 $(OUT)/GAMETI1: $(B)/TI.out | $(OUT)
 	python3 tools/mkbin.py --split $< $(OUT)/GAMETI 0o120000 12288

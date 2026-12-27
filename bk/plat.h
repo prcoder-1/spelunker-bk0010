@@ -15,6 +15,8 @@ void render_mapwr(uint16_t a, uint8_t v);
 void render_invalidate(void);
 /** @brief Кадр: столкновения, игровое поле, спрайты, строка состояния (TI); draw = 0 — без вывода */
 void render_frame(uint8_t draw);
+/** @brief Дочитать видимую карту, если сдвинулась (по шагу дешевле, чем всю сразу) */
+void render_fetch(void);
 
 /** @brief Ввод кадра: porta, trig0, клавиши -> $B8/$B9 */
 void input_frame(void);
@@ -22,3 +24,15 @@ void input_frame(void);
 void input_init(void);
 /** @brief Тишина: регистры POKEY в 0 и в AY (sound_frame — HI->sound()) */
 void sound_off(void);
+
+/* БК-0011М: экранные страницы 5 и 6. Видимая всегда в окне 040000, другая — в окне 0100000
+   (видно только в режиме СМК ОЗУ11: tiscr.s) */
+constexpr uint16_t MEMREG5 = 017400;  /**< 0177716: окно 040000 — стр. 5, 0100000 — стр. 6 */
+constexpr uint16_t MEMREG6 = 074400;  /**< ... и наоборот */
+extern uint8_t scr6;          /**< видна (и в окне 040000) страница 6 */
+extern uint16_t pal_reg;      /**< 0177662 без разряда буфера: палитра, таймер выключен */
+/** @brief Показать страницу scr6 (только БК-0011М) */
+static inline void scr_show(void)
+{
+    *(volatile uint16_t *)0177662 = (uint16_t)(pal_reg | (scr6 ? 0100000 : 0));
+}

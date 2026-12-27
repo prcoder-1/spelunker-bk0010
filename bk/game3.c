@@ -909,6 +909,14 @@ void game_vbi(void)
     hposp[0] = hposp[1] = PX;
     hposp[2] = P2X;
     hposp[3] = P3X;
+#ifndef HOST
+    if (SCROLLING)  /* шаги 2..40 перехода: логика стоит (FRAME тот же — game_main пропускается) */
+    {
+        dl_update();
+        sound_update();
+        goto out;
+    }
+#endif
     if (PAUSE == 0)
     {
         smooth_scroll();
@@ -926,6 +934,9 @@ void game_vbi(void)
         PAUSE ^= 1;
     }
     if (PAUSE && M(0x1240) == 0) pokey[1] = pokey[3] = pokey[5] = pokey[7] = 0;
+#ifndef HOST
+out:
+#endif
     for (uint8_t i = 0; i < 7; ++i) zp[0xE2 + i] = save[i];
 }
 
@@ -972,6 +983,9 @@ void game_dli(void)
 {
     for (uint8_t x = 0; x < 4; ++x) hposp[x] = hposm[x] = 0xF0;
     if (PAUSE) return;
+#ifndef HOST
+    if (SCROLLING) return;
+#endif
     uint8_t save[7];
     for (uint8_t i = 0; i < 7; ++i) save[i] = zp[0xE2 + i];
     lift2_update();

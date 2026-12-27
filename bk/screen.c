@@ -8,6 +8,8 @@
 
 uint8_t want[24 * 48 + 2 + 2 * 48] __attribute__((aligned(2)));   /* и буфер page_copy (словами) */
 uint8_t *wantp = want + 48;     /* строка 0 видимой карты (fetch: запас 48 байт по краям) */
+uint8_t scr6;
+uint16_t pal_reg = 040000;
 uint16_t lms[24];               /* адреса строк карты для want */
 uint8_t dirty[24 * 6] __attribute__((aligned(2)));   /* клетки к перерисовке, бит на клетку */
 uint8_t amask[24 * 6] __attribute__((aligned(2)));   /* клетки, где может стоять анимированный символ */
@@ -58,14 +60,19 @@ void render_mapwr(uint16_t a, uint8_t v)
 
 void fetch(void);   /* kasm.s: видимые строки карты -> want */
 
-void render_frame(uint8_t draw)
+void render_fetch(void)
 {
-    HI->rprep(draw);
     if (rflags & RF_FETCH)
     {
         rflags &= (uint8_t)~RF_FETCH;
         fetch();
     }
+}
+
+void render_frame(uint8_t draw)
+{
+    HI->rprep(draw);
+    render_fetch();
     page(PG_TITLE);
     TI->frame(draw);
     page(PG_GAME);

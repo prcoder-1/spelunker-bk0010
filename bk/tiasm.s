@@ -4,7 +4,7 @@
 	.globl	_draw_full, _draw_dirty, _glyph_diff, _spr_lines, _scn
 	.globl	_wantp, _dirty, _drow, _cs, _rflags, _csd_draw, _cs_drawn, _avis, _bsh, _exp4
 	.globl	_sdt, _rspr, _rjlo, _rjhi, _nab, _roll, _amask, _arow, _gdb, _crows
-	.globl	_hshift, _lcopy, _lclear, _mask_shift, _amask_rect, _anim_dirty
+	.globl	_mask_shift, _amask_rect, _anim_dirty
 
 CSBK = 0170000				/ 8 плоскостей по 0400
 CSBKC = CSBK + 0200
@@ -290,7 +290,7 @@ _draw_dirty:
 	mov	(sp)+, r2
 	rts	pc
 
-/ void draw_full(uint8_t v): всё поле без спрайтов
+/ void draw_full(uint8_t v, uint8_t j0, uint8_t n): столбцы j0..j0+n-1 поля без спрайтов
 _draw_full:
 	mov	r2, -(sp)
 	mov	r3, -(sp)
@@ -299,11 +299,15 @@ _draw_full:
 	movb	012(sp), r0
 	bic	$0177400, r0
 	mov	r0, dv
+	movb	014(sp), fj0
+	movb	016(sp), fn
 	mov	_wantp, r4
+	add	fj0, r4
 	clr	r5
 1:	jsr	pc, rowset
 	mov	rbase, r3
-	mov	$060, r2
+	add	fj0, r3
+	mov	fn, r2
 	cmp	cfast, $cfast8
 	bne	3f
 2:	movb	(r4)+, r0
@@ -323,7 +327,9 @@ _draw_full:
 	jsr	pc, cfastp
 	inc	r3
 	sob	r2, 3b
-4:	inc	r5
+4:	add	$060, r4		/ к столбцу j0 следующей строки
+	sub	fn, r4
+	inc	r5
 	cmp	r5, $030
 	blo	1b
 	mov	(sp)+, r5
@@ -525,92 +531,6 @@ _spr_lines:
 	rts	pc
 
 
-/ void hshift(int16_t dx): строки поля 8..192 сдвинуть на dx байт (dx > 0 — влево; рулон учтён):
-/ чётный — словами, нечётный — байтами; вход в развёрнутый блок пропускает лишние пересылки
-_hshift:
-	mov	r2, -(sp)
-	mov	r3, -(sp)
-	mov	r4, -(sp)
-	mov	010(sp), r2		/ dx
-	mov	_roll, r3
-	add	$010+YOFF, r3
-	bic	$0177400, r3
-	swab	r3
-	clc
-	ror	r3
-	asr	r3
-	add	$VRAM+010, r3		/ адрес строки 8
-	mov	$0271, r4		/ 185 строк
-	tst	r2
-	bmi	5f
-	mov	r2, hsrc		/ источник: +dx
-	mov	r2, r0
-	bit	$1, r2
-	bne	3f
-	add	$blkf-2, r0		/ 24 - dx/2 слов
-	br	4f
-3:	asl	r0
-	add	$blkfb-2, r0		/ 48 - dx байт
-4:	mov	r0, hent
-	clr	r2			/ приёмник: начало строки
-	br	1f
-5:	neg	r2			/ вправо: с конца строки
-	mov	$060, r0
-	sub	r2, r0
-	mov	r0, hsrc		/ конец источника: +060 - |dx|
-	mov	r2, r0
-	bit	$1, r2
-	bne	6f
-	add	$blkb-2, r0
-	br	7f
-6:	asl	r0
-	add	$blkbb-2, r0
-7:	mov	r0, hent
-	mov	$060, r2		/ приёмник: конец строки
-1:	mov	r3, r0
-	add	r2, r0
-	mov	r3, r1
-	add	hsrc, r1
-	jsr	pc, @hent
-	add	$0100, r3
-	bpl	2f
-	sub	$040000, r3
-2:	sob	r4, 1b
-	mov	(sp)+, r4
-	mov	(sp)+, r3
-	mov	(sp)+, r2
-	rts	pc
-
-/ void lcopy(uint16_t dst, uint16_t src): 24 слова (ширина поля)
-_lcopy:
-	mov	2(sp), r0
-	mov	4(sp), r1
-	mov	(r1)+, (r0)+
-blkf:	.rept	027
-	mov	(r1)+, (r0)+
-	.endr
-	rts	pc
-blkb:	.rept	027
-	mov	-(r1), -(r0)
-	.endr
-	rts	pc
-blkfb:	.rept	057
-	movb	(r1)+, (r0)+
-	.endr
-	rts	pc
-blkbb:	.rept	057
-	movb	-(r1), -(r0)
-	.endr
-	rts	pc
-
-/ void lclear(uint16_t a): 24 слова нулями
-_lclear:
-	mov	2(sp), r0
-	.rept	030
-	clr	(r0)+
-	.endr
-	rts	pc
-
 / void mask_shift(uint8_t *m, int16_t dx): 24 строки по 48 разрядов (6 байт) сдвинуть на dx
 / клеток: dx > 0 — к меньшим номерам; освободившиеся — нули
 _mask_shift:
@@ -790,8 +710,6 @@ _anim_dirty:
 	rts	pc
 
 	.bss
-hsrc:	.=.+2
-hent:	.=.+2
 ai1:	.=.+2
 aj0:	.=.+2
 aj1:	.=.+2
@@ -803,6 +721,8 @@ ari8:	.=.+2
 arib:	.=.+2
 rset:	.=.+4
 dv:	.=.+2
+fj0:	.=.+2
+fn:	.=.+2
 sl0:	.=.+2
 l0:	.=.+2
 nl:	.=.+2

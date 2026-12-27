@@ -11,6 +11,7 @@
 #include "ti.h"
 
 constexpr uint16_t FPS = 50;
+constexpr uint8_t TSTEP = 4;    /**< шагов перехода (столбцов) на вывод: 2 или 4 */
 
 static volatile union TVE_CSR *const tve = (volatile union TVE_CSR *)REG_TVE_CSR;
 
@@ -82,7 +83,17 @@ constexpr uint8_t PAL_TITLE = 11;
 
 static void palette(uint8_t n)
 {
-    if (is_bk11) *(volatile uint16_t *)0177662 = (uint16_t)((n << 8) | 040000);
+    pal_reg = (uint16_t)((n << 8) | 040000);
+    if (is_bk11) scr_show();
+}
+
+/* видимой и рабочей сделать страницу 5 (переход в соседнюю половину оставляет любую) */
+static void scr_home(void)
+{
+    if (!is_bk11 || !scr6) return;
+    scr6 = 0;
+    *(volatile uint16_t *)0177716 = MEMREG5;
+    scr_show();
 }
 
 /* ---------------------------------------------------------------- заставка $3503 */
@@ -195,6 +206,7 @@ static void title_screen(void)      /* $35C3 */
 
 static void title(void)             /* $3503 */
 {
+    scr_home();
     const uint8_t *sc = T(0x34FD);
     uint8_t *hs = T(0x34FA);
     uint8_t x;
@@ -243,6 +255,12 @@ void main()
     page(PG_TITLE);
     TI->init();
     page(PG_GAME);
+    if (is_bk11)    /* страница 6: края строк поля в ней только копирует hshift — пусть будут чистыми */
+    {
+        *(volatile uint16_t *)0177716 = MEMREG6;
+        vram_clear();
+        *(volatile uint16_t *)0177716 = MEMREG5;
+    }
     *(volatile uint16_t *)REG_TVE_LIMIT = (uint16_t)(tmr_freq() / 4 / FPS);
     input_init();
     for (;;)
@@ -262,7 +280,16 @@ void main()
             if (restart) break;
             uint8_t draw = 1;
 #ifndef TESTMODE   /* проверка сборок: вывод в каждом кадре */
-            if (late && skipped < 2)
+            if (SCROLLING)  /* переход: логика стоит, шаги — пачками по TSTEP без ожидания, вывод — раз на пачку */
+            {
+                if ((HSCR & (TSTEP - 1)) != 1)
+                {
+                    render_fetch();
+                    HI->sound();
+                    continue;
+                }
+            }
+            else if (late && skipped < 2)
             {
                 draw = 0;
                 ++skipped;

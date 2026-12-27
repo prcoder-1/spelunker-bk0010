@@ -259,8 +259,10 @@ _sound_update:
 / Канал A — POKEY 1, B — POKEY 2, C — громкий из POKEY 3 и 4. Чистый тон: период AY =
 / 3,352·(AUDF+1); $A0, $E0 — тон без шума; 4-битный полином ($C0) — тон с периодом ×7,5,
 / ×2,5 или ×1,5, если AUDF+1 кратно 3 или 5 (полином идёт с тактом процессора, канал берёт
-/ из него каждый 28·(AUDF+1)-й бит), кратно 15 — тишина; прочие искажения — шум. AUDC
-/ разряд 4 (только громкость) — тишина.
+/ из него каждый 28·(AUDF+1)-й бит), кратно 15 — тишина; $40 (5-битный полином открывает
+/ 4-битный) — тот же тон, громкость пульсирует с периодом рисунка (31·15 отсчётов, pmod);
+/ прочие искажения — шум с частотой отсчётов POKEY (период шума AY ≈ 1,7·(AUDF+1) для $80,
+/ ≈ 5·(AUDF+1) с 5-битным полиномом, не больше 31). AUDC разряд 4 (только громкость) — тишина.
 _sound_frame:
 	mov	r2, -(sp)
 	mov	r3, -(sp)
@@ -317,13 +319,22 @@ _sound_frame:
 	cmp	r2, $0340
 	beq	5f
 	cmp	r2, $0300
+	beq	10f
+	cmp	r2, $0100
 	bne	6f
-	mov	(sp), r0		/ (f + 1) mod 15 - 15
+10:	mov	(sp), r0		/ (f + 1) mod 15 - 15
 	inc	r0
 8:	sub	$017, r0
 	bge	8b
-	movb	pmul+017(r0), r2
+	movb	pmul+017(r0), r0
 	beq	9f
+	mov	r0, -(sp)		/ k
+	cmp	r2, $0100
+	bne	11f
+	movb	vol, r2
+	jsr	pc, _pmod
+	movb	r2, vol
+11:	mov	(sp)+, r2
 	clr	r0			/ p * k / 2, не больше 07777
 8:	add	r1, r0
 	sob	r2, 8b
@@ -339,10 +350,24 @@ _sound_frame:
 6:	tstb	vol
 	beq	7f
 	bicb	bitn(r5), r4
-	mov	(sp), r3		/ шум: f >> 3
-	asr	r3
-	asr	r3
-	asr	r3
+	mov	(sp), r3		/ период шума от n = f + 1
+	inc	r3
+	tstb	r2
+	bmi	12f
+	mov	r3, r0			/ 5n
+	asl	r3
+	asl	r3
+	add	r0, r3
+	br	13f
+12:	mov	r3, r0			/ $80: 1,625n
+	asr	r0
+	add	r0, r3
+	asr	r0
+	asr	r0
+	add	r0, r3
+13:	cmp	r3, $037
+	blos	7f
+	mov	$037, r3
 7:	cmp	(sp)+, (sp)+
 	mov	r5, r2
 	asl	r2
@@ -359,8 +384,9 @@ _sound_frame:
 	jsr	pc, ayw
 	inc	r5
 	cmp	r5, $3
-	blo	2b
-	mov	r3, r0
+	bhis	14f
+	jmp	2b
+14:	mov	r3, r0
 	bic	$0177740, r0
 	mov	$6, r2
 	jsr	pc, ayw

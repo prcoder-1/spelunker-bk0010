@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """a.out (pdp11) -> .BIN БК: заголовок (адрес, длина) + text + data; bss не пишется.
-mkbin.py --check file.out START LIMIT — проверить, что образ с bss кончается не дальше LIMIT."""
+mkbin.py --check file.out START LIMIT — проверить, что образ с bss кончается не дальше LIMIT;
+mkbin.py --above file.out SYMBOL ADDR — что символ не ниже ADDR."""
 import struct, sys
 if sys.argv[1] == '--check':
     # mkbin.py --check file.out START LIMIT: образ с bss от START кончается не дальше LIMIT
@@ -10,6 +11,15 @@ if sys.argv[1] == '--check':
     lim = int(sys.argv[4], 0)
     if end > lim:
         sys.exit('ПРЕДЕЛ: %s кончается на %06o > %06o' % (sys.argv[2], end, lim))
+    sys.exit(0)
+if sys.argv[1] == '--above':
+    # mkbin.py --above file.out SYMBOL ADDR: символ не ниже ADDR
+    import subprocess
+    out = subprocess.run(['pdp11-aout-nm', sys.argv[2]], capture_output=True, text=True, check=True).stdout
+    a = [int(l.split()[0], 16) for l in out.splitlines() if l.split()[-1:] == [sys.argv[3]]]
+    lim = int(sys.argv[4], 0)
+    if not a or a[0] < lim:
+        sys.exit('ПРЕДЕЛ: %s в %s с %s < %06o' % (sys.argv[3], sys.argv[2], '%06o' % a[0] if a else '?', lim))
     sys.exit(0)
 if sys.argv[1] == '--split':
     # mkbin.py --split file.out PREFIX ADDR LIMIT: PREFIX1, PREFIX2 ... по LIMIT байт
