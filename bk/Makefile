@@ -1,0 +1,112 @@
+# TARGET=bk10 — один .BIN в 01000..037777: БК-0010(-01) и БК-0011М без расширений
+# TARGET=smk  — ядро 01000..037777 + оверлей HI в окне 0120000 страницы СМК-512 (Std10):
+#               БК-0010 и БК-0011М с СМК-512, загрузка с дискеты ANDOS
+TARGET?=smk
+# не длиннее 8 знаков — имя файла на дискете ANDOS
+PROJECT=SPELUNK
+VERSION=0.1
+BUILD_DATE=$(shell date +%d.%m.%Y)
+
+OUT=bin/$(TARGET)
+B=build/$(TARGET)
+BIN=$(OUT)/$(PROJECT).BIN
+IMG=$(OUT)/$(PROJECT)_V$(VERSION).IMG
+ROMS=$(HOME)/claude-experiments/bk0010-emulator/roms
+
+# DEBUG=-DDEBUG
+
+CC=pdp11-aout-gcc
+AS=pdp11-aout-as
+LD=pdp11-aout-ld
+OPT_FLAG=-Os -mlra -fno-reorder-blocks -fno-caller-saves -fno-if-conversion
+XGCC=$(HOME)/xgcc
+LIBGCC=$(shell $(CC) -m10 -m1801vm1 -msoft-float $(OPT_FLAG) -print-libgcc-file-name)
+CFLAGS=-std=gnu23 -fomit-frame-pointer -msoft-float -fcprop-registers -nostartfiles -nodefaultlibs -nostdlib \
+	-m10 -m1801vm1 $(OPT_FLAG) -fexec-charset=KOI8-R -I. -I$(XGCC)/include \
+	-DVERSION=$(VERSION) -DBUILD_DATE=$(BUILD_DATE) -DPROJECT=\"$(strip $(PROJECT))\" $(DEBUG)
+ASFLAGS=-mno-fpu -mlimited-eis
+
+# ядро: helpers.s/div.s подменяют __mulhi3/__divhi3 из libgcc (div.s — верное знаковое деление)
+KERNEL_SRC=crt0.s memory.s helpers.s div.s tools.c main.c
+ifeq ($(TARGET),smk)
+CFLAGS+=-DSMK
+KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
+HI_SRC=hihdr.s hiasm.s game1.c game2.c game3.c gen/imgb.s
+TI_SRC=tihdr.s tiasm.s pfhit.s ti.c coll.c
+ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(IMG)
+else ifeq ($(TARGET),bk10)
+ALL=$(BIN) $(IMG)
+else
+$(error TARGET=bk10 или smk)
+endif
+KERNEL_OBJ=$(patsubst %,$(B)/%.o,$(basename $(KERNEL_SRC)))
+HI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(HI_SRC)))
+TI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(TI_SRC)))
+
+# данные в страницах СМК (pack.py, их *_FILES — в files.h); на дискету кладутся следом
+include gen/img.mk
+DATA=gen/IMGW gen/IMG7 gen/MAP0A1 gen/MAP0A2 gen/MAP0B gen/MAP2A1 gen/MAP2A2 gen/MAP2B gen/TITLE
+
+.PHONY: all asm-files sizes clean
+.SECONDARY:
+
+all: $(ALL)
+
+$(B) $(OUT):
+	mkdir -p $@
+
+$(B)/%.o: %.c $(wildcard *.h) gen/img.h | $(B)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(B)/%.o: %.s | $(B)
+	@mkdir -p $(dir $@)
+	$(AS) $(ASFLAGS) -o $@ $<
+
+$(B)/kasm.o $(B)/hiasm.o $(B)/tiasm.o: gen/img.inc
+
+# данные из образа памяти Atari (../unpacked)
+gen/img.h gen/img.mk gen/img.inc gen/imgb.s $(DATA) gen/tabs.c: tools/gen_data.py
+	python3 -I tools/gen_data.py ../unpacked gen
+
+# шрифт уже лежит в font.s; пересоздать — make font
+font:
+	python3 tools/mkfont.py $(ROMS)/monit10.rom font.s
+
+$(B)/kernel.out: $(KERNEL_OBJ) kernel.ld
+	$(LD) -T kernel.ld -Map $(B)/kernel.map -o $@ $(KERNEL_OBJ) $(LIBGCC)
+	@python3 tools/mkbin.py --check $@ 0o1000 0o40000
+
+# оверлей зовёт ядро по его символам
+$(B)/HI.out: $(HI_OBJ) hi.ld $(B)/kernel.out
+	$(LD) -T hi.ld -R $(B)/kernel.out -Map $(B)/HI.map -o $@ $(HI_OBJ) $(LIBGCC)
+	@python3 tools/mkbin.py --check $@ 0o120000 $(IMGW_BASE)
+
+$(B)/TI.out: $(TI_OBJ) ti.ld $(B)/kernel.out
+	$(LD) -T ti.ld -R $(B)/kernel.out -Map $(B)/TI.map -o $@ $(TI_OBJ) $(LIBGCC)
+	@python3 tools/mkbin.py --check $@ 0o120000 0o160000
+
+$(OUT)/GAMETI1: $(B)/TI.out | $(OUT)
+	python3 tools/mkbin.py --split $< $(OUT)/GAMETI 0o120000 12288
+
+$(BIN): $(B)/kernel.out | $(OUT)
+	python3 tools/mkbin.py $< $@
+
+# всегда два файла по ≤ 12 КБ (буфер загрузки в видеопамяти): GAMEHI1, GAMEHI2
+$(OUT)/GAMEHI1: $(B)/HI.out | $(OUT)
+	python3 tools/mkbin.py --split $< $(OUT)/GAMEHI 0o120000 12288
+
+# «+» — автостарт с дискеты
+$(IMG): ANDOS.IMG tools/mkandos.py $(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(DATA)
+	python3 tools/mkandos.py ANDOS.IMG $@ +$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMEHI2 $(OUT)/GAMETI1 $(OUT)/GAMETI2 $(DATA)
+
+sizes: all
+	@pdp11-aout-size $(B)/*.out
+
+# отладка: .s из .c — в asm/, чтобы посмотреть сгенерированный ассемблер
+asm-files:
+	mkdir -p asm
+	for f in $(filter %.c,$(KERNEL_SRC) $(HI_SRC) $(TI_SRC)); do $(CC) $(CFLAGS) -S -fverbose-asm -o asm/$${f%.c}.s $$f; done
+
+clean:
+	rm -rf build bin asm

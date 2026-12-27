@@ -1,0 +1,12 @@
+__pycache__/
+bk/build/
+bk/asm/
+bk/gen/
+bk/bin/test/
+bk/bin/cov/
+bk/test/host
+bk/test/log.bin
+bk/test/cov.txt
+bk/test/bk_*
+bk/test/bkpf.out
+bk/test/bkpf.bin
