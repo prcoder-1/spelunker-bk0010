@@ -223,6 +223,11 @@ static void title(void)             /* $3503 */
     palette(PAL_GAME);
 }
 
+static uint16_t hi_sig;     /* первое слово таблицы HI — признак, что страница PG_GAME видна */
+static void game_loop(void) __attribute__((noreturn));
+void stop_restart(void);
+void stop_entry(void);      /* crt0.s: стек заново, затем stop_restart */
+
 void main()
 {
     machine_init();
@@ -243,6 +248,28 @@ void main()
     }
     *(volatile uint16_t *)REG_TVE_LIMIT = (uint16_t)(tmr_freq() / 4 / FPS);
     input_init();
+    hi_sig = *(volatile uint16_t *)0120000;
+    *(volatile uint16_t *)04 = (uint16_t)stop_entry;    /* «СТОП» — с заставки (до этого — отчёт crt0) */
+    game_loop();
+}
+
+/* вектор 4 («СТОП», и ошибка шины тоже): игра с заставки. СМК по ОСТ сбрасывается в SYS
+   и держит его, пока «СТОП» нажата: страницу включать, пока не станет видна таблица HI */
+void stop_restart(void)
+{
+    rpend = 0;
+    do page(PG_GAME); while (*(volatile uint16_t *)0120000 != hi_sig);
+    if (is_bk11)    /* прерванный вывод мог оставить в окне 040000 другую экранную страницу */
+    {
+        scr6 = 0;
+        *(volatile uint16_t *)0177716 = MEMREG5;
+    }
+    sound_off();
+    game_loop();
+}
+
+static void game_loop(void)
+{
     for (;;)
     {
         title();

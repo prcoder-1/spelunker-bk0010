@@ -1,12 +1,12 @@
 / Точка входа ядра: стек под 01000, ловушки — отчёт, обнуление bss
 	.text
 	.globl _main, ___main, _start, ___bss_start, ___bss_end
-	.globl _vram_clear, _text_at, _is_bk11, _pal_reg, _cur_page
+	.globl _vram_clear, _text_at, _is_bk11, _pal_reg, _cur_page, _stop_entry, _stop_restart
 _start:
 	mtps	$0340
 	mov	$01000, sp
 	mov	$01330, @$0177664	/ стандартное смещение экрана
-	mov	$trap4, @$04		/ ошибка шины и «СТОП»
+	mov	$trap4, @$04		/ ошибка шины и «СТОП»; после загрузки main ставит _stop_entry
 	mov	$0340, @$06
 	mov	$trap10, @$010		/ резервная команда
 	mov	$0340, @$012
@@ -21,7 +21,12 @@ _start:
 ___main:
 	rts	pc
 
-/ ловушка: B — ошибка шины или «СТОП» (вектор 4), I — резервная команда (010); PC, PSW и
+/ «СТОП» в игре (вектор 4, PSW = 0340): с заставки
+_stop_entry:
+	mov	$01000, sp
+	jmp	_stop_restart
+
+/ ловушка: B — ошибка шины или «СТОП» (вектор 4, до конца загрузки), I — резервная команда (010); PC, PSW и
 / страница СМК — на экран (страница 5); на БК-0010 по клавише — перезапуск
 trap10:	movb	$'I, tmsg
 	br	1f
