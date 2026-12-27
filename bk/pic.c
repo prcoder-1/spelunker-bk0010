@@ -43,7 +43,7 @@ void pic_title(void)
     band_text(BAND_Y + 7, PIC_XB, "Press SPACE to begin");
     band_text(BAND_Y + 23, PIC_XB + 2, "High Score ");
     band_text(BAND_Y + 23, PIC_XB + 24, hs_txt);
-    text_at(VADDR(BAND_Y + 46, 20), "PRCODER, 2026", C_GREEN);
+    text_at(VADDR(BAND_Y + 46, 20), "Prcoder, 2026", C_GREEN);
 }
 
 /* строка экрана правил: y — строка точек, x — знакоместо (0..31); цвета — для палитры заставки */
