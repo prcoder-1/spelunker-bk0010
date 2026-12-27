@@ -66,7 +66,7 @@ void load_all()
     uint16_t model = *(volatile uint16_t *)0167776 & 0177400;
     if (model >= 0176000 && model <= 0177000) fail("NEED SMK-512 (512K)");
     for (volatile uint16_t *q = (volatile uint16_t *)RP_VRAM; q < (volatile uint16_t *)0100000; ++q) *q = 0;
-    rp_text(20, PROJECT);
+    rp_text(20, "SPELUNKER");
     rp_text(34, "LOADING...");
     SCROLL = SCROLL_RP;
     constexpr uint16_t total = sizeof files / sizeof files[0];
