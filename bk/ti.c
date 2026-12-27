@@ -38,6 +38,8 @@ static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
 
 static uint8_t drawn_v;         /* VFINE нарисованного поля */
 static uint8_t tr_on, tr_prep;  /* переход: был вывод; другая экранная страница подготовлена */
+static uint8_t hid_ok;          /* скрытая страница — поле прошлой пачки перехода, отстаёт на hid_dx */
+static int16_t hid_dx;
 static uint16_t dlms[24];       /* lms нарисованного поля */
 static uint16_t plms[24];       /* lms, к которым приведены dirty и amask */
 static int16_t acc_dx;          /* сдвиг окна после вывода: столбцы, строки (acc_ok — известен) */
@@ -407,7 +409,7 @@ void ti_frame(uint8_t draw)
     uint8_t v = VFINE & 7;
     uint8_t scr = SCROLLING;        /* логика стоит: без столкновений; спрайты — в первом выводе */
     tisafe = 1;                     /* до rp_wait прошлый рулон может показать прерывание */
-    if (scr) rp_wait();             /* переход: режим Std11, смена страниц */
+    if (scr) rp_wait();             /* переход: смена экранных страниц */
 
     if (rflags & RF_CHARS)
     {
@@ -454,15 +456,28 @@ void ti_frame(uint8_t draw)
     if ((scr & tr_on) && mode == 2 && dy == 0)  /* переход после первого вывода: сдвиг и новые столбцы */
     {
         uint8_t to2 = scr_to2();
-        hshift(dx, to2);
-        if (to2) scr_swap();
-        if (dx > 0) draw_full(v, (uint8_t)(48 - dx), (uint8_t)dx);
-        else draw_full(v, 0, (uint8_t)-dx);
+        int16_t n = (int16_t)(dx + hid_dx);
+        if (to2 && hid_ok && n > -48 && n < 48)
+        {   /* скрытую страницу — на месте, на две пачки: копия между страницами идёт через буфер */
+            scr_swap();
+            hshift(n, 0);
+        }
+        else
+        {
+            n = dx;
+            hshift(dx, to2);
+            if (to2) scr_swap();
+        }
+        hid_ok = to2;
+        hid_dx = dx;
+        if (n > 0) draw_full(v, (uint8_t)(48 - n), (uint8_t)n);
+        else draw_full(v, 0, (uint8_t)-n);
         if (to2) scr_show();
         for (uint8_t i = 0; i < 24; ++i) dlms[i] = lms[i];
         acc_dx = 0;
         return;
     }
+    hid_ok = 0;                     /* вывод с отметками — только в одной странице */
 
     spr_all(v);
 

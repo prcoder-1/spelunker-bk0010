@@ -4,7 +4,7 @@
 	.globl	_map_rd, _map_wr, _fetch, _fshift, _dlkey, _rowtab, _pmod
 	.globl	_cur_code, _render_mapwr, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
 	.globl	_dirty, _drow, _amask, _arow, _avis, _crows
-	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tisafe, _tiksp, s7call, _psw_run
+	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tisafe, _tiksp
 
 / код 0177130 страницы n в режиме Std10 (как PCODE в smk.h)
 PCA = 060 | 02000 | 4			/ PG_MAPA = 3
@@ -328,24 +328,6 @@ _vsync:	incb	_vcnt
 	mov	(sp)+, r0
 	rts	pc
 
-/ s7call: r5 — вход в сегменте 7 страницы, код которой (с режимом СМК) в r0 (scr7.s); прочие
-/ регистры — аргументы. Стек — в конце того же сегмента, прерывания закрыты: в Std11 окна СМК
-/ (и стека TI) нет
-s7call:	mtps	$0340
-	mov	sp, s7sp
-	mov	$06, @$0177130
-	mov	r0, @$0177130
-	mov	$0, @$0177130
-	mov	$0177000, sp
-	jsr	pc, (r5)
-	mov	$06, @$0177130
-	mov	_cur_code, @$0177130
-	mov	$0, @$0177130
-	mov	s7sp, sp
-	mtps	_psw_run
-	rts	pc
-
-
 / пульсация звука $40 (sound_frame, hiasm.s): громкость r2 канала AY r5 минус atab[фаза], фаза за кадр
 / 50 Гц растёт на 16·cmod[k]/n (65536 — 31·15·28n/1789773 с, k: 15, 5, 3); медленнее трёх
 / кадров и при n кратном 31 — без пульсации. Стек: k, f (n = f + 1). Портит r0
@@ -403,7 +385,6 @@ atab:	.byte	0,0,1,1,2,2,1,1,3,3,4,3,2,1,2,1,1,3,2,3,2,2,2,2,3,4,2,1,1,0,0,0	/ м
 	.bss
 mph:	.=.+6
 hsp:	.=.+2
-s7sp:	.=.+2
 _fshift:	.=.+2
 _dlkey:	.=.+2
 frow:	.=.+2
