@@ -33,7 +33,7 @@ CFLAGS+=-DSMK
 KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
 HI_SRC=hihdr.s hiasm.s game1.c game2.c game3.c gen/imgb.s
 TI_SRC=tihdr.s tiasm.s tispr.s pfhit.s ti.c coll.c tiscr.s
-ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(IMG)
+ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/SCR7 $(IMG)
 else ifeq ($(TARGET),bk10)
 ALL=$(BIN) $(IMG)
 else
@@ -47,7 +47,7 @@ TI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(TI_SRC)))
 include gen/img.mk
 DATA=gen/TI7 gen/IMGW gen/IMG7 gen/MAP0A1 gen/MAP0A2 gen/MAP0B gen/MAP2A1 gen/MAP2A2 gen/MAP2B gen/TITLE
 
-.PHONY: all asm-files sizes clean
+.PHONY: all asm-files sizes g-mpi clean
 .SECONDARY:
 
 all: $(ALL)
@@ -90,7 +90,14 @@ $(B)/HI.out: $(HI_OBJ) hi.ld $(B)/kernel.out
 $(B)/TI.out: $(TI_OBJ) ti.ld $(B)/kernel.out
 	$(LD) -T ti.ld -R $(B)/kernel.out -Map $(B)/TI.map -o $@ $(TI_OBJ) $(LIBGCC)
 	@python3 tools/mkbin.py --check $@ 0o120000 0o160000
-	@python3 tools/mkbin.py --above $@ _tiscr_beg 0o140000   # tiscr.s работает и в режиме СМК ОЗУ11
+
+# сегмент 7 страницы PG_SCR (стек s7call — с 0177000 вниз)
+$(B)/S7.out: $(B)/scr7.o s7.ld
+	$(LD) -T s7.ld -Map $(B)/S7.map -o $@ $<
+	@python3 tools/mkbin.py --check $@ 0o170000 0o176600
+
+$(OUT)/SCR7: $(B)/S7.out | $(OUT)
+	python3 tools/mkbin.py $< $@ 0o170000
 
 $(OUT)/GAMETI1: $(B)/TI.out | $(OUT)
 	python3 tools/mkbin.py --split $< $(OUT)/GAMETI 0o120000 12288
@@ -103,8 +110,17 @@ $(OUT)/GAMEHI1: $(B)/HI.out | $(OUT)
 	python3 tools/mkbin.py --split $< $(OUT)/GAMEHI 0o120000 12288
 
 # «+» — автостарт с дискеты
-$(IMG): ANDOS.IMG tools/mkandos.py $(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(DATA)
-	python3 tools/mkandos.py ANDOS.IMG $@ +$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMEHI2 $(OUT)/GAMETI1 $(OUT)/GAMETI2 $(DATA)
+$(IMG): ANDOS.IMG tools/mkandos.py $(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/SCR7 $(DATA)
+	python3 tools/mkandos.py ANDOS.IMG $@ +$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMEHI2 $(OUT)/GAMETI1 $(OUT)/GAMETI2 $(OUT)/SCR7 $(DATA)
+
+# запуск образа дискеты на Gryphon-MPI (СМК)
+GMPI_API_URL=http://10.0.0.55/api
+GMPI_UPLOAD_DIR=/BK_Uploads
+GMPI_NAME=$(notdir $(IMG))
+g-mpi: $(IMG)
+	curl -i -o /dev/null -X POST -H "Content-Type: multipart/form-data" -F "storeas=$(GMPI_UPLOAD_DIR)/$(GMPI_NAME)" -F "size=$$(stat -c%s $(IMG))" -F "file=@$(IMG)" "$(GMPI_API_URL)/upload"
+	curl -i -s -o /dev/null "$(GMPI_API_URL)/setdrv?drv=F0&path=$(GMPI_UPLOAD_DIR)/$(GMPI_NAME)"
+	curl -i -s -o /dev/null "$(GMPI_API_URL)/run?dev=smk&emu10=no"
 
 sizes: all
 	@pdp11-aout-size $(B)/*.out

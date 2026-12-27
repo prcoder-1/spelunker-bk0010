@@ -407,7 +407,7 @@ void ti_frame(uint8_t draw)
     uint8_t v = VFINE & 7;
     uint8_t scr = SCROLLING;        /* логика стоит: без столкновений; спрайты — в первом выводе */
     tisafe = 1;                     /* до rp_wait прошлый рулон может показать прерывание */
-    if (scr) rp_wait();             /* переход: режим ОЗУ11, смена страниц */
+    if (scr) rp_wait();             /* переход: режим Std11, смена страниц */
 
     if (rflags & RF_CHARS)
     {
