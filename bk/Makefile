@@ -33,7 +33,8 @@ CFLAGS+=-DSMK
 KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
 HI_SRC=hihdr.s hiasm.s game1.c game2.c game3.c gen/imgb.s
 TI_SRC=tihdr.s tiasm.s tispr.s pfhit.s ti.c coll.c tiscr.s
-ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(IMG)
+PIC_SRC=pichdr.s pic.c
+ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/GAMEPIC $(IMG)
 else ifeq ($(TARGET),bk10)
 ALL=$(BIN) $(IMG)
 else
@@ -42,6 +43,7 @@ endif
 KERNEL_OBJ=$(patsubst %,$(B)/%.o,$(basename $(KERNEL_SRC)))
 HI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(HI_SRC)))
 TI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(TI_SRC)))
+PIC_OBJ=$(patsubst %,$(B)/%.o,$(basename $(PIC_SRC)))
 
 # данные в страницах СМК (pack.py, их *_FILES — в files.h); на дискету кладутся следом
 include gen/img.mk
@@ -94,6 +96,14 @@ $(B)/TI.out: $(TI_OBJ) ti.ld $(B)/kernel.out
 $(OUT)/GAMETI1: $(B)/TI.out | $(OUT)
 	python3 tools/mkbin.py --split $< $(OUT)/GAMETI 0o120000 12288
 
+# заставка и правила — за картинкой заставки (TITLE до 0134450); bss нет
+$(B)/PIC.out: $(PIC_OBJ) pic.ld $(B)/kernel.out
+	$(LD) -T pic.ld -R $(B)/kernel.out -Map $(B)/PIC.map -o $@ $(PIC_OBJ) $(LIBGCC)
+	@python3 tools/mkbin.py --check $@ 0o140000 0o160000
+
+$(OUT)/GAMEPIC: $(B)/PIC.out | $(OUT)
+	python3 tools/mkbin.py $< $@ 0o140000
+
 $(BIN): $(B)/kernel.out | $(OUT)
 	python3 tools/mkbin.py $< $@
 
@@ -102,8 +112,8 @@ $(OUT)/GAMEHI1: $(B)/HI.out | $(OUT)
 	python3 tools/mkbin.py --split $< $(OUT)/GAMEHI 0o120000 12288
 
 # «+» — автостарт с дискеты
-$(IMG): ANDOS.IMG tools/mkandos.py $(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(DATA)
-	python3 tools/mkandos.py ANDOS.IMG $@ +$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMEHI2 $(OUT)/GAMETI1 $(OUT)/GAMETI2 $(DATA)
+$(IMG): ANDOS.IMG tools/mkandos.py $(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/GAMEPIC $(DATA)
+	python3 tools/mkandos.py ANDOS.IMG $@ +$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMEHI2 $(OUT)/GAMETI1 $(OUT)/GAMETI2 $(OUT)/GAMEPIC $(DATA)
 
 # запуск образа дискеты на Gryphon-MPI (СМК)
 GMPI_API_URL=http://10.0.0.55/api
@@ -120,7 +130,7 @@ sizes: all
 # отладка: .s из .c — в asm/, чтобы посмотреть сгенерированный ассемблер
 asm-files:
 	mkdir -p asm
-	for f in $(filter %.c,$(KERNEL_SRC) $(HI_SRC) $(TI_SRC)); do $(CC) $(CFLAGS) -S -fverbose-asm -o asm/$${f%.c}.s $$f; done
+	for f in $(filter %.c,$(KERNEL_SRC) $(HI_SRC) $(TI_SRC) $(PIC_SRC)); do $(CC) $(CFLAGS) -S -fverbose-asm -o asm/$${f%.c}.s $$f; done
 
 clean:
 	rm -rf build bin asm

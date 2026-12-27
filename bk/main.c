@@ -9,6 +9,7 @@
 #include "text.h"
 #include "hi.h"
 #include "ti.h"
+#include "pic.h"
 
 constexpr uint16_t FPS = 50;
 constexpr uint8_t TSTEP = 4;    /**< шагов перехода (столбцов) на вывод: 2 или 4 */
@@ -104,7 +105,7 @@ extern const uint8_t title_tab[];   /* $3701-$392E (gen/tabs.c) */
 #define T_DIV  zp[0x8E]             /* делитель темпа */
 #define T_AUDC (zp + 0x91)          /* $91-$94: AUDC голосов */
 static const uint8_t *t_ptr;        /* $8F/$90 */
-static char hs_txt[] = "000000";    /* D3B37: рекорд на заставке */
+char hs_txt[] = "000000";           /* D3B37: рекорд на заставке (pic.c) */
 
 static void mus_init(void)          /* $360F */
 {
@@ -164,44 +165,22 @@ static void mus_frame(void)         /* $3637 */
     }
 }
 
-/* строка ANTIC 2 на полосе PF2: жёлтые знаки на красном */
-static void band_text(uint8_t y, uint8_t xb, const char *s)
+/* заставка, правила: до нового нажатия пробела или кнопки джойстика (мыши), с музыкой */
+static void wait_start(void)
 {
-    for (; *s; ++s, xb += 2)
+    uint8_t held = 1;               /* кнопка, нажатая на прошлом экране, — не старт */
+    KEY_NEW = 0;
+    timer_start();
+    for (;;)
     {
-        volatile uint16_t *p = (volatile uint16_t *)VADDR(y, xb);
-        text_at((volatile uint8_t *)p, (const char[]){ *s, 0 }, C_BLUE);
-        for (uint8_t r = 10; r; --r, p += 32) *p = (uint16_t)~*p;
+        frame_end();
+        mus_frame();
+        HI->sound();
+        input_frame();
+        if (KEY_NEW && KEY == 0x21) break;      /* пробел, кнопка 2 */
+        if (trig0 || kdir) held = 0;            /* прыжок от стрелки — не кнопка 1 */
+        else if (!held) break;
     }
-}
-
-/* DL_Title: 24 пустые строки, картинка ANTIC E 160x161 ($A000, $B000), 5 строк ANTIC 2 */
-constexpr uint8_t PIC_Y = 32;
-constexpr uint8_t PIC_XB = 12;
-constexpr uint8_t BAND_Y = PIC_Y + 161;
-
-static void title_screen(void)      /* $35C3 */
-{
-    vram_clear();
-    page(PG_PIC);
-    const uint16_t *src = (const uint16_t *)0120000;
-    for (uint8_t y = 0; y < 161; ++y)
-    {
-        volatile uint16_t *d = (volatile uint16_t *)VADDR(PIC_Y + y, PIC_XB);
-        for (uint8_t k = 20; k; --k) *d++ = *src++;
-        OPAQUE(src);
-    }
-    page(PG_GAME);
-    for (uint8_t y = 0; y < 40; ++y)
-    {
-        volatile uint16_t *d = (volatile uint16_t *)VADDR(BAND_Y + y, PIC_XB);
-        for (uint8_t k = 20; k; --k) *d++ = 0177777;
-    }
-    /* TitleText2: START на БК — пробел, ввод или кнопка джойстика */
-    band_text(BAND_Y + 7, PIC_XB, "Press SPACE to begin");
-    band_text(BAND_Y + 23, PIC_XB + 2, "High Score ");
-    band_text(BAND_Y + 23, PIC_XB + 24, hs_txt);
-    palette(PAL_TITLE);
 }
 
 static void title(void)             /* $3503 */
@@ -227,16 +206,17 @@ static void title(void)             /* $3503 */
         }
     }
     mus_init();
-    title_screen();
-    timer_start();
-    for (;;)
-    {
-        frame_end();
-        mus_frame();
-        HI->sound();
-        input_frame();
-        if (trig0 == 0) break;      /* CONSOL START или TRIG0 */
-    }
+    page(PG_PIC);
+    PIC->title();
+    page(PG_GAME);
+    palette(PAL_TITLE);
+    wait_start();                   /* CONSOL START или TRIG0 */
+#ifndef TESTMODE   /* проверка сборок: сценарий ввода — как без экрана правил */
+    page(PG_PIC);
+    PIC->rules();
+    page(PG_GAME);
+    wait_start();
+#endif
     sound_off();                    /* последняя нота не тянется, пока готовится игра */
     /* $3588: обход проверки защиты ($4077 в карте) и JSR $4000 (RTS) — без следа после GameStart */
     vram_clear();

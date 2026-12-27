@@ -20,6 +20,7 @@ void render_fetch(void);
 
 /** @brief Ввод кадра: porta, trig0, клавиши -> $B8/$B9 */
 void input_frame(void);
+extern uint8_t kdir;          /**< направление от стрелок (биты PORTA, 1 — нажато) */
 /** @brief Векторы и прерывание клавиатуры (после загрузки: векторы ДОС уже не нужны) */
 void input_init(void);
 /** @brief Тишина: регистры POKEY в 0 и в AY (sound_frame — HI->sound()) */

@@ -5,7 +5,8 @@
  * действует, пока нажата хоть одна клавиша (0177716, разряд 6 = 0); прыжок — несколько
  * кадров. С другой клавишей работает только АР2, а заметна она лишь по вектору прерывания
  * (0274 вместо 060): прерывание клавиатуры разрешено в 0177660 и принимается в коротком
- * окне PSW = 0 раз в кадр. АР2 + стрелка — прыжок в сторону стрелки.
+ * окне PSW = 0 раз в кадр. АР2 + стрелка — прыжок в сторону стрелки, стрелка вверх — и прыжок
+ * на месте.
  */
 #include "plat.h"
 #include "tools.h"
@@ -13,7 +14,7 @@
 constexpr uint8_t JUMP_FRAMES = 8;
 
 uint16_t psw_run = 0340;  /* PSW игры: БК-0011М — 0 (кадровое прерывание), БК-0010 — 0340 */
-static uint8_t kdir;      /* направление от стрелок: биты PORTA (1 — нажато) */
+uint8_t kdir;             /* направление от стрелок: биты PORTA (1 — нажато) */
 static uint8_t kjump;     /* кадров кнопки прыжка */
 
 /* код клавиши БК -> KBCODE Atari (0 — не команда) */
@@ -23,7 +24,7 @@ static uint8_t command(uint8_t c)
     if (c >= 0141 && c <= 0172) c = (uint8_t)(c - 040);
     switch (c)
     {
-    case 'B': case 0342: return 0x21;   /* Б — Phantom Blaster */
+    case ' ': return 0x21;              /* пробел — Phantom Blaster */
     case 'D': case 0344: return 0x3A;   /* Д — динамит */
     case 'F': case 0346: return 0x38;   /* Ф — вспышка */
     case 'P': case 0360: return 0x1C;   /* П — пауза */
@@ -125,9 +126,11 @@ void input_frame(void)
         {
         case 010: kdir = 4; break;    /* влево */
         case 031: kdir = 8; break;    /* вправо */
-        case 032: kdir = 1; break;    /* вверх */
+        case 032:                     /* вверх: и прыжок на месте, кроме лифта уровня 1 */
+            kdir = 1;
+            if ((uint8_t)(PROBE_C - 0x43) >= 2) kjump = JUMP_FRAMES;
+            break;
         case 033: kdir = 2; break;    /* вниз */
-        case 040: case 012: kjump = JUMP_FRAMES; arrow = 0; break;
         default:
         {
             arrow = 0;
