@@ -40,10 +40,10 @@ void pic_title(void)
         for (uint8_t k = 20; k; --k) *d++ = 0177777;
     }
     /* TitleText2: START на БК — пробел или кнопка джойстика */
-    band_text(BAND_Y + 7, PIC_XB, "ПРОБЕЛ - начало игры");
+    band_text(BAND_Y + 7, PIC_XB + 2, "ПРОБЕЛ-начало игры");
     band_text(BAND_Y + 23, PIC_XB + 6, "Рекорд ");
     band_text(BAND_Y + 23, PIC_XB + 20, hs_txt);
-    text_at(VADDR(BAND_Y + 46, 20), "Prcoder, 2026", C_GREEN);
+    text_at(VADDR(BAND_Y + 46, 20), "PRCODER, 2026", C_GREEN);
 }
 
 /* строка экрана правил: y — строка точек, x — знакоместо (0..31); цвета — для палитры заставки */
