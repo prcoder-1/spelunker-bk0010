@@ -40,9 +40,9 @@ void pic_title(void)
         for (uint8_t k = 20; k; --k) *d++ = 0177777;
     }
     /* TitleText2: START на БК — пробел или кнопка джойстика */
-    band_text(BAND_Y + 7, PIC_XB, "Press SPACE to begin");
-    band_text(BAND_Y + 23, PIC_XB + 2, "High Score ");
-    band_text(BAND_Y + 23, PIC_XB + 24, hs_txt);
+    band_text(BAND_Y + 7, PIC_XB, "ПРОБЕЛ - начало игры");
+    band_text(BAND_Y + 23, PIC_XB + 6, "Рекорд ");
+    band_text(BAND_Y + 23, PIC_XB + 20, hs_txt);
     text_at(VADDR(BAND_Y + 46, 20), "Prcoder, 2026", C_GREEN);
 }
 
@@ -74,7 +74,7 @@ static const struct line rules[] = {
     { 184, 0, C_RED, "Пробел" }, { 184, 12, C_BLUE, "бластер" },
     { 194, 0, C_RED, "D" }, { 194, 2, C_BLUE, "динамит" },
     { 194, 12, C_RED, "F" }, { 194, 14, C_BLUE, "ракета" },
-    { 194, 24, C_RED, "P" }, { 194, 26, C_BLUE, "пауза" },
+    { 194, 22, C_RED, "СБР" }, { 194, 26, C_BLUE, "пауза" },
     { 209, 0, C_BLUE, "Джойстик, мышь: кнопка 1 -" },
     { 219, 0, C_BLUE, "прыжок, 2 - бластер, 2 с ручкой" },
     { 229, 0, C_BLUE, "вниз - динамит, вверх - ракета." },

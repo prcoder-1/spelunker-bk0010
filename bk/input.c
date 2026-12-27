@@ -27,7 +27,7 @@ static uint8_t command(uint8_t c)
     case ' ': return 0x21;              /* пробел — Phantom Blaster */
     case 'D': case 0344: return 0x3A;   /* Д — динамит */
     case 'F': case 0346: return 0x38;   /* Ф — вспышка */
-    case 'P': case 0360: return 0x1C;   /* П — пауза */
+    case 014: return 0x1C;              /* СБР — пауза */
     default: return 0;
     }
 }
