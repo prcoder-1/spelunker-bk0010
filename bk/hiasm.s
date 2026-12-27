@@ -134,6 +134,28 @@ pmc3:	jsr	pc, _random8
 	rts	pc
 pmc:	.word	pmc0, pmc1, pmc2, pmc3
 
+/ uint8_t random8(void): r ^= r << 7; r ^= r >> 9; r ^= r << 8
+_random8:
+	mov	rnd, r0
+	mov	r0, r1
+	swab	r1
+	rorb	r1			/ C = бит 8
+	bic	$0377, r1
+	ror	r1			/ r << 7
+	xor	r1, r0
+	mov	r0, r1
+	clrb	r1
+	swab	r1
+	asr	r1			/ r >> 9
+	xor	r1, r0
+	mov	r0, r1
+	swab	r1
+	clrb	r1			/ r << 8
+	xor	r1, r0
+	mov	r0, rnd
+	rts	pc
+rnd:	.word	1
+
 / void sound_update(void) — $1C41: четыре канала POKEY по таблицам $1D22 (частоты) и $1D60 (громкость)
 _sound_update:
 	mov	r2, -(sp)
@@ -363,23 +385,12 @@ bitt:	.byte	1, 2, 4
 bitn:	.byte	010, 020, 040
 	.even
 
-/ void rprep(uint8_t draw): сменились ли адреса строк DL_Game (RF_FETCH); при выводе —
-/ часть строки состояния в stat_txt: по строке за кадр, вся — при RF_STATUS
+/ void rprep(uint8_t draw): при выводе — часть строки состояния в stat_txt: по строке за кадр,
+/ вся — при RF_STATUS (смену адресов строк DL_Game отмечает dl_update: RF_FETCH)
 _rprep:
 	mov	r2, -(sp)
 	mov	r3, -(sp)
-	mov	$DLG+1, r0
-	mov	$_lms, r1
-	mov	$030, r2
-1:	cmpb	(r0)+, (r1)+
-	bne	2f
-	cmpb	(r0)+, (r1)+
-	bne	2f
-	inc	r0
-	sob	r2, 1b
-	br	3f
-2:	bisb	$RF_FETCH, _rflags
-3:	tstb	6(sp)
+	tstb	6(sp)
 	beq	9f
 	clr	r0
 	bisb	spart, r0		/ часть: 0..2 — строки ANTIC 4, 3 — ANTIC 7

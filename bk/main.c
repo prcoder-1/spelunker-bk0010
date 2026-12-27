@@ -38,7 +38,7 @@ static void wait_frames(uint16_t n)
 /* строка текста ANTIC 6/7 (шрифт ПЗУ Atari: код & $3F, цвет — разряды 7..6) шрифтом БК */
 static void atext(uint8_t y, const uint8_t *t)
 {
-    static const uint8_t col[4] = { 2, 1, 3, 1 };
+    static const uint8_t col[4] = { 3, 3, 2, 1 };   /* PF0..PF3, как поле */
     char s[2];
     s[1] = 0;
     for (uint8_t k = 0; k < 24; ++k)
@@ -75,8 +75,9 @@ void victory_screen(void)
     render_invalidate();
 }
 
-/* палитры БК-0011М: поле — чёрный, зелёный, красный, голубой; заставка — чёрный, голубой, жёлтый, красный */
-constexpr uint8_t PAL_GAME = 12;
+/* палитры БК-0011М: поле — чёрный, светло-зелёный, фиолетово-синий, красно-коричневый (земля Atari
+   коричневая); заставка — чёрный, голубой, жёлтый, красный */
+constexpr uint8_t PAL_GAME = 9;
 constexpr uint8_t PAL_TITLE = 11;
 
 static void palette(uint8_t n)
@@ -224,6 +225,7 @@ static void title(void)             /* $3503 */
         input_frame();
         if (trig0 == 0) break;      /* CONSOL START или TRIG0 */
     }
+    sound_off();                    /* последняя нота не тянется, пока готовится игра */
     /* $3588: обход проверки защиты ($4077 в карте) и JSR $4000 (RTS) — без следа после GameStart */
     vram_clear();
     palette(PAL_GAME);
@@ -242,6 +244,7 @@ void main()
     TI->init();
     page(PG_GAME);
     *(volatile uint16_t *)REG_TVE_LIMIT = (uint16_t)(tmr_freq() / 4 / FPS);
+    input_init();
     for (;;)
     {
         title();

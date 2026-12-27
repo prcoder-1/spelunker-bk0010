@@ -6,10 +6,14 @@
 #include "ti.h"
 #include "hi.h"
 
-uint8_t want[24 * 48] __attribute__((aligned(2)));   /* и буфер page_copy (словами) */
+uint8_t want[24 * 48 + 2 + 2 * 48] __attribute__((aligned(2)));   /* и буфер page_copy (словами) */
+uint8_t *wantp = want + 48;     /* строка 0 видимой карты (fetch: запас 48 байт по краям) */
 uint16_t lms[24];               /* адреса строк карты для want */
-uint8_t dirty[24 * 6];          /* клетки к перерисовке, бит на клетку */
-uint8_t amask[24 * 6];          /* клетки, где может стоять анимированный символ */
+uint8_t dirty[24 * 6] __attribute__((aligned(2)));   /* клетки к перерисовке, бит на клетку */
+uint8_t amask[24 * 6] __attribute__((aligned(2)));   /* клетки, где может стоять анимированный символ */
+uint8_t avis[16] __attribute__((aligned(2)));        /* анимированные символы на экране (бит на символ) */
+uint8_t crows[128 * 4] __attribute__((aligned(2)));  /* строки want с анимированным символом (24 разряда на символ, с избытком) */
+uint16_t roll;                  /* рулон 0177664 относительно 0330 (вертикальная прокрутка в TI) */
 uint8_t drow[24], arow[24];     /* в строке есть биты dirty / amask */
 uint8_t stat_part;              /* какая часть stat_txt обновлена: строка 0..3, 4 — вся */
 uint8_t rflags;                 /* RF_* */
@@ -22,12 +26,12 @@ static const uint8_t anim_bits[16] = {
 
 void render_invalidate(void)
 {
-    rflags |= RF_FETCH | RF_FULL | RF_STATUS | RF_CHARS;
+    rflags |= RF_FETCH | RF_FULL | RF_STATUS | RF_CHARS | RF_ANIM;
 }
 
 void render_mapwr(uint16_t a, uint8_t v)
 {
-    uint8_t *w = want, k6 = 0;   /* строка want и dirty: шагом, иначе i * 48 через __mulhi3 */
+    uint8_t *w = wantp, k6 = 0;   /* строка want и dirty: шагом, иначе i * 48 через __mulhi3 */
     for (uint8_t i = 0; i < 24; ++i, w += 48, k6 = (uint8_t)(k6 + 6))
     {
         OPAQUE(w);
@@ -45,7 +49,8 @@ void render_mapwr(uint16_t a, uint8_t v)
             {
                 amask[k] |= b;
                 arow[i] = 1;
-                rflags |= RF_ALIST;
+                avis[c >> 3] |= bit[c & 7];
+                crows[(uint16_t)(c << 2) + (i >> 3)] |= bit[i & 7];
             }
         }
     }

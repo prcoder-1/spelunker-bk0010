@@ -22,11 +22,17 @@ enum : uint8_t
     RF_STATUS = 4,  /**< перерисовать строку состояния */
     RF_ANIM = 8,    /**< заново построить amask по want (после fetch) */
     RF_CHARS = 16,  /**< сменился набор символов: флаги цветов для столкновений */
-    RF_ALIST = 32,  /**< заново построить списки клеток анимированных символов по amask */
+    RF_MOVED = 32,  /**< (ядро) fetch: окно карты сдвинулось — сдвинуть отметки или всё заново */
 };
 extern uint8_t rflags;
 extern uint8_t dirty[24 * 6];
 extern uint8_t amask[24 * 6];   /**< (ядро) клетки, где может стоять анимированный символ */
 extern uint8_t drow[24], arow[24]; /**< в строке есть биты dirty / amask */
+extern uint8_t avis[16];        /**< анимированные символы с клетками на экране (бит на символ) */
+extern uint8_t crows[128 * 4];  /**< строки want с анимированным символом (24 разряда на символ, с избытком) */
+extern uint16_t lms[24];        /**< адреса строк карты для want */
+extern uint16_t dlkey;          /**< (ядро) dl_update: SROW | SCOL << 8 последнего DL_Game */
+extern int16_t fshift;          /**< (ядро) fetch: сдвиг всех строк на столбцы, 0x7FFF — не сдвиг */
+extern uint16_t roll;           /**< рулон экрана (строки), 0 — как после vram_clear */
 extern uint8_t stat_part;       /**< обновлённая часть stat_txt: строка 0..3, 4 — вся */
 extern uint8_t stat_txt[168];

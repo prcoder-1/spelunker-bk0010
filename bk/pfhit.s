@@ -1,7 +1,7 @@
 / Столкновение спрайта с полем (оверлей TI): pf_hit из coll.c. Проверка против Си на самой
 / БК — test/bkpf.c (make -C test bkpf).
 	.globl	_pf_hit
-	.globl	_bsh, _want, _cs, _vscrol, _t2, _t12, _tany, _cflags, _gflag, _csd_coll
+	.globl	_bsh, _wantp, _cs, _vscrol, _t2, _t12, _tany, _cflags, _gflag, _csd_coll
 
 CK = 0176000				/ сегмент 7 страницы TI: символ -> байт csd_coll (ti_init)
 CB = 0176200				/ ... и его разряд
@@ -83,7 +83,7 @@ phr0n:	jmp	phr0
 	add	r2, r1
 	asl	r2
 	add	r2, r1
-	add	$_want, r1
+	add	_wantp, r1
 	mov	r1, wrow		/ want + 48 * i0 + j0
 	movb	016(sp), r0		/ kind
 	clrb	k012

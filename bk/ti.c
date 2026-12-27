@@ -3,7 +3,9 @@
  * символ ANTIC 4 — ровно байт цветного режима БК (4 точки), строка развёртки s —
  * строка БК s + YOFF, такт цвета cc — точка БК cc (поле — байты 8..55).
  * Перерисовываются только изменившиеся клетки: запись в карту, смена глифа
- * анимированного символа, спрайты; при прокрутке — всё. Вывод клеток — tiasm.s.
+ * анимированного символа, спрайты. Вертикальная прокрутка — рулоном 0177664 (переносится
+ * строка состояния, дорисовывается край поля), горизонтальная — сдвигом строк на слово
+ * (2 столбца). Вывод клеток — tiasm.s.
  */
 #include "plat.h"
 #include "tools.h"
@@ -12,10 +14,11 @@
 
 #define VRAM ((volatile uint8_t *)040000)
 
-/* цвета БК для пикселей поля: фон, PF0, PF1, PF2, PF3 */
-static const uint8_t pfcol[5] = { 0, 2, 1, 3, 1 };
-/* цвета спрайтов: P0, P1, P0+P1, P2, P2 вагонетки, P3 */
-enum { SP_P0 = 3, SP_P1 = 1, SP_P01 = 2, SP_P2 = 3, SP_CART = 2, SP_P3 = 3 };
+/* цвета БК (палитра 9: 1 светло-зелёный, 2 фиолетово-синий, 3 красно-коричневый) для пикселей
+   поля: фон, PF0 ($26 — земля), PF1 ($48: красного в палитре нет), PF2 ($76), PF3 ($B8) */
+static const uint8_t pfcol[5] = { 0, 3, 3, 2, 1 };
+/* цвета спрайтов: P0 ($8A), P1 ($2E), P0+P1, P2 и P3 ($0E), P2 вагонетки ($44) */
+enum { SP_P0 = 2, SP_P1 = 3, SP_P01 = 1, SP_P2 = 1, SP_CART = 3, SP_P3 = 1 };
 
 static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
 
@@ -26,15 +29,17 @@ static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
 #define CONV ((uint8_t (*)[256])0175000)   /* байт глифа -> байт БК (обычный, с PF3) */
 #define CK ((uint8_t *)0176000)   /* pf_hit: символ -> байт csd_coll */
 #define CB ((uint8_t *)0176200)   /* ... и его разряд */
+#define ISA ((uint8_t *)0176400)  /* (int8)символ + 0200 -> анимированный (tiasm.s) */
 
 static uint8_t drawn_v;         /* VFINE нарисованного поля */
+static uint16_t dlms[24];       /* lms нарисованного поля */
+static uint16_t plms[24];       /* lms, к которым приведены dirty и amask */
+static int16_t acc_dx;          /* сдвиг окна после вывода: столбцы, строки (acc_ok — известен) */
+static int8_t acc_k;
+static uint8_t acc_ok;
 uint16_t cs_drawn[512];         /* набор символов, каким он переведён в cs_bk */
-/* клетки анимированных символов по символам: acell[a_beg[a] .. a_beg[a + 1]), байт dirty | маска << 8 */
-static uint16_t a_beg[NANIM + 1];
-static uint16_t acell[24 * 48];
-uint8_t avis[16] __attribute__((aligned(2)));   /* (словами в tiasm.s) анимированные символы, у которых есть клетки (бит на символ) */
 uint8_t nab[16] __attribute__((aligned(2)));    /* не анимированные символы (бит на символ) */
-static uint8_t off2row[144];    /* байт dirty -> строка */
+uint8_t gdb[16] __attribute__((aligned(2)));    /* символы со сменившимся глифом (glyph_diff) */
 uint8_t exp4[16];               /* 4 точки спрайта (старший — левая) -> маска БК */
 
 /* спрайты: 0 — P0+P1, 1 — P2, 2 — P3, 3..5 — M1..M3 */
@@ -65,6 +70,12 @@ static uint8_t mdat[3][12];             /* ракеты M1..M3: (PMM << сдви
 void draw_full(uint8_t v);              /* tiasm.s */
 void draw_dirty(uint8_t v);
 uint8_t glyph_diff(uint8_t *gd);
+void hshift(int16_t dx);
+void lcopy(uint16_t dst, uint16_t src);
+void lclear(uint16_t a);
+void mask_shift(uint8_t *m, int16_t dx);
+void amask_rect(uint8_t i0, uint8_t i1, uint8_t j0, uint8_t j1);
+void anim_dirty(void);
 
 /* строка состояния: 3 строки ANTIC 4 с D08E7, строка ANTIC 7 с D0977 */
 static uint8_t st_have[144 + 24];
@@ -127,42 +138,42 @@ void ti_init(void)
             if (m & (8 >> q)) e |= (uint8_t)(3 << (2 * q));
         exp4[m] = e;
     }
-    for (uint8_t i = 0; i < 24; ++i)
-        for (uint8_t k = 0; k < 6; ++k) off2row[row6[i] + k] = i;
     coll_init();
+    for (uint16_t x = 0; x < 256; ++x) ISA[x] = isanim[x & 0x7F];
     static const uint8_t bit[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
     for (uint8_t c = 0; c < 128; ++c)
         if (!isanim[c]) nab[c >> 3] |= bit[c & 7];
 }
 
-static inline void mark(uint8_t i, uint8_t j)
+/* клетки j0..j1 строки i — в dirty */
+static void mark_span(uint8_t i, uint8_t j0, uint8_t j1)
 {
-    static const uint8_t bit[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
-    dirty[(uint8_t)(row6[i] + (j >> 3))] |= bit[j & 7];
+    static const uint8_t lo[8] = { 0xFF, 0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80 };
+    static const uint8_t hi[8] = { 0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF };
+    uint8_t *d = dirty + row6[i];
+    uint8_t b0 = (uint8_t)(j0 >> 3), b1 = (uint8_t)(j1 >> 3);
+    uint8_t m0 = lo[j0 & 7], m1 = hi[j1 & 7];
+    if (b0 == b1) d[b0] |= (uint8_t)(m0 & m1);
+    else
+    {
+        d[b0] |= m0;
+        for (uint8_t b = (uint8_t)(b0 + 1); b < b1; ++b) d[b] = 0xFF;
+        d[b1] |= m1;
+    }
     drow[i] = 1;
 }
 
-/* amask по всему want (после чтения карты) */
+/* amask, arow, avis заново по всему want */
 static void find_anim(void)
 {
-    static const uint8_t bit[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
-    const uint8_t *w = want;
-    uint8_t *m = amask;
-    for (uint8_t i = 0; i < 24; ++i)
-    {
-        uint8_t any = 0;
-        for (uint8_t k = 6; k; --k)
-        {
-            uint8_t b = 0;
-            for (uint8_t q = 0; q < 8; ++q)
-                if (isanim[*w++ & 0x7F]) b |= bit[q];
-            *m++ = b;
-            any |= b;
-        }
-        arow[i] = any;
-        OPAQUE(w);
-        OPAQUE(m);
-    }
+    uint16_t *m = (uint16_t *)amask;
+    for (uint8_t k = 72; k; --k) *m++ = 0;
+    m = (uint16_t *)avis;
+    for (uint8_t k = 8; k; --k) *m++ = 0;
+    m = (uint16_t *)crows;
+    for (uint16_t k = 256; k; --k) *m++ = 0;
+    for (uint8_t i = 0; i < 24; ++i) arow[i] = 0;
+    amask_rect(0, 23, 0, 47);
 }
 
 /* ------------------------------------------------------------------ спрайты */
@@ -218,13 +229,20 @@ static void spr_scan(uint8_t n, uint8_t top, uint8_t len, uint8_t h, uint8_t w,
     }
 }
 
-/* клетки, покрытые спрайтом (по строкам поля с учётом VFINE) */
-static void mark_spr(const struct spr *p, uint8_t v)
+/* клетки, покрытые спрайтом (по строкам поля с учётом VFINE); dy, dx — его изображение
+   уехало вместе с полем (прокрутка) на dy строк вверх и dx столбцов влево */
+static void mark_spr(const struct spr *p, uint8_t v, int16_t dy, int16_t dx)
 {
     if (p->y0 > p->y1) return;
-    uint8_t i0 = (uint8_t)((p->y0 - 8 + v) >> 3), i1 = (uint8_t)((p->y1 - 8 + v) >> 3);
-    for (uint8_t i = i0; i <= i1; ++i)
-        for (uint8_t j = p->j0; j <= p->j1; ++j) mark(i, j);
+    int16_t a = (int16_t)(p->y0 - dy), b = (int16_t)(p->y1 - dy);
+    int16_t j0 = (int16_t)(p->j0 - dx), j1 = (int16_t)(p->j1 - dx);
+    if (a < 8) a = 8;
+    if (b > 192) b = 192;
+    if (j0 < 0) j0 = 0;
+    if (j1 > 47) j1 = 47;
+    if (a > b || j0 > j1) return;
+    uint8_t i0 = (uint8_t)((uint16_t)(a - 8 + v) >> 3), i1 = (uint8_t)((uint16_t)(b - 8 + v) >> 3);
+    for (uint8_t i = i0; i <= i1; ++i) mark_span(i, (uint8_t)j0, (uint8_t)j1);
 }
 
 /* sdt и строки поля со спрайтами (как mark_spr) */
@@ -250,13 +268,14 @@ static void spr_prep(uint8_t v)
         e->j1 = p->j1;
         e->bit = bit[n];
         e->pair = 0;
-        e->nfill = 0;               /* цвет 3 */
+        static const uint8_t spcol[NSPR] = { 0, SP_P2, SP_P3, SP_P1, SP_P2, SP_P3 };   /* P0 — парой */
+        e->nfill = (uint8_t)~fill[spcol[n]];
         switch (n)
         {
         case 0: e->data = pm + 0x100; e->pair = 1; break;
         case 1:
             e->data = pm + 0x300;
-            if (colpm[2] == 0x44) e->nfill = (uint8_t)~0252;   /* вагонетка: SP_CART */
+            if (colpm[2] == 0x44) e->nfill = (uint8_t)~fill[SP_CART];   /* вагонетка */
             break;
         case 2: e->data = pm + 0x400; break;
         default:
@@ -264,7 +283,6 @@ static void spr_prep(uint8_t v)
             static uint8_t *const mrow[3] = { mdat[0], mdat[1], mdat[2] };   /* mdat[n - 3] — через __mulhi3 */
             uint8_t *m = mrow[n - 3];
             uint8_t sh = (uint8_t)((5 - n) << 1);   /* M1 — 4, M2 — 2, M3 — 0 */
-            if (n == 3) e->nfill = (uint8_t)~0125;  /* SP_P1 */
             e->data = (const uint8_t *)((uint16_t)m - p->y0);
             if (p->y0 <= p->y1)
                 for (uint8_t s = p->y0; s <= p->y1; ++s) *m++ = (uint8_t)((PMM(s) << sh) & 0xC0);
@@ -282,6 +300,20 @@ static void spr_prep(uint8_t v)
 }
 
 /* ---------------------------------------------------------- строка состояния */
+/* строка экрана l (0..255) при рулоне r -> адрес её байта 8 */
+static uint16_t laddr(uint8_t l, uint8_t r)
+{
+    return (uint16_t)(040010 + ((uint16_t)(uint8_t)(l + YOFF + r) << 6));
+}
+
+/* следующая строка экрана: за 077777 — снова 040000 */
+static inline volatile uint8_t *nextl(volatile uint8_t *p)
+{
+    p += 64;
+    if ((uint16_t)p >= 0100000) p -= 040000;
+    return p;
+}
+
 static void draw_status(void)
 {
     const uint8_t *t = stat_txt;
@@ -294,7 +326,7 @@ static void draw_status(void)
             t += 48;
             continue;
         }
-        volatile uint8_t *base = VRAM + ((uint16_t)(195 + 8 * row + YOFF) << 6) + 8;
+        volatile uint8_t *base = (volatile uint8_t *)laddr((uint8_t)(195 + (row << 3)), (uint8_t)roll);
         uint8_t *h = st_have + mul48(row);
         for (uint8_t col = 0; col < 48; ++col)
         {
@@ -304,7 +336,7 @@ static void draw_status(void)
             const uint8_t *g = statfont + ((c & 0x3F) << 3);
             const uint8_t *cv = CONV[c >> 7];
             volatile uint8_t *p = base + col;
-            for (uint8_t l = 0; l < 8; ++l, p += 64) *p = cv[g[l]];
+            for (uint8_t l = 0; l < 8; ++l, p = nextl(p)) *p = cv[g[l]];
         }
         OPAQUE(t);
     }
@@ -320,89 +352,207 @@ static void draw_status(void)
         st_have[144 + k] = c;
         const uint8_t *g = statfont + ((c & 0x3F) << 3);
         uint8_t f = fill[pfcol[1 + (c >> 6)]];
-        volatile uint8_t *p = VRAM + ((uint16_t)(219 + YOFF) << 6) + 8 + 2 * k;
+        volatile uint8_t *p = (volatile uint8_t *)laddr(219, (uint8_t)roll) + 2 * k;
         for (uint8_t l = 0; l < 8; ++l)
         {
             uint8_t gl = g[l];
             uint8_t lo = (uint8_t)(exp4[gl >> 4] & f), hi = (uint8_t)(exp4[gl & 15] & f);
-            p[0] = lo; p[1] = hi; p[64] = lo; p[65] = hi;
-            p += 128;
+            p[0] = lo; p[1] = hi;
+            p = nextl(p);
+            p[0] = lo; p[1] = hi;
+            p = nextl(p);
         }
     }
     rflags &= (uint8_t)~RF_STATUS;
 }
 
 /* ------------------------------------------------------------------- кадр */
-/* клетки изменившихся анимированных символов — в dirty */
-__attribute__((noinline)) static void anim_dirty(const uint8_t *gd)
+/* сдвиг окна карты от o к lms: строки на k (новая строка i — старая i + k), столбцы на
+   результат (|dx| < 48); NOSHIFT — не сдвиг */
+constexpr int16_t NOSHIFT = 0x7FFF;
+static int16_t lms_shift(const uint16_t *o, int8_t *pk)
 {
-    for (uint8_t k = 0; k < 16; ++k)
+    static const int8_t ks[7] = { 0, 1, -1, 2, -2, 3, -3 };
+    for (uint8_t t = 0; t < 7; ++t)
     {
-        uint8_t m = gd[k];
-        for (uint8_t c = (uint8_t)(k << 3); m; m >>= 1, ++c)
+        int16_t k = ks[t];
+        uint8_t i0 = 0, i1 = 24;
+        if (k < 0) i0 = (uint8_t)-k;
+        else i1 = (uint8_t)(24 - k);
+        const uint16_t *q = o + k;
+        int16_t d = (int16_t)(lms[i0] - q[i0]);
+        if (d <= -48 || d >= 48) continue;
+        uint8_t i = (uint8_t)(i0 + 1);
+        for (; i < i1; ++i)
+            if ((int16_t)(lms[i] - q[i]) != d) break;
+        if (i < i1) continue;
+        *pk = (int8_t)k;
+        return d;
+    }
+    return NOSHIFT;
+}
+
+/* строки битовой карты (6 байт) и их признаков: новая строка i — старая i + k, новые — нули */
+static void rows_move(uint8_t *m, uint8_t *r, int8_t k)
+{
+    if (k > 0)
+    {
+        uint8_t n = (uint8_t)(24 - k);
+        uint16_t *d = (uint16_t *)m, *s = (uint16_t *)(m + row6[(uint8_t)k]);
+        const uint8_t *rs = r + k;
+        for (uint8_t i = 0; i < n; ++i, d += 3, s += 3)
         {
-            if (!(m & 1)) continue;
-            uint8_t a = (uint8_t)(isanim[c] - 1);
-            const uint16_t *p = acell + a_beg[a], *e = acell + a_beg[a + 1];
-            for (; p < e; ++p)
-            {
-                uint16_t x = *p;
-                uint8_t off = (uint8_t)x;
-                dirty[off] |= (uint8_t)(x >> 8);
-                drow[off2row[off]] = 1;
-            }
+            d[0] = s[0];
+            d[1] = s[1];
+            d[2] = s[2];
+            r[i] = rs[i];
+        }
+        for (uint8_t i = n; i < 24; ++i, d += 3)
+        {
+            d[0] = 0;
+            d[1] = 0;
+            d[2] = 0;
+            r[i] = 0;
+        }
+    }
+    else
+    {
+        uint8_t n = (uint8_t)-k;
+        uint16_t *d = (uint16_t *)(m + 144), *s = (uint16_t *)(m + 144 - row6[n]);
+        const uint8_t *rs = r - n;
+        for (uint8_t i = 23; i >= n; --i)
+        {
+            d -= 3;
+            s -= 3;
+            d[0] = s[0];
+            d[1] = s[1];
+            d[2] = s[2];
+            r[i] = rs[i];
+        }
+        d = (uint16_t *)m;
+        for (uint8_t i = 0; i < n; ++i, d += 3)
+        {
+            d[0] = 0;
+            d[1] = 0;
+            d[2] = 0;
+            r[i] = 0;
         }
     }
 }
 
-static void alist_pass(uint16_t *pos, uint8_t fill)
+/* crows: новая строка i — старая i + k */
+static void crows_move(int8_t k)
 {
-    for (uint8_t i = 0; i < 24; ++i)
+    uint16_t *p = (uint16_t *)crows;
+    for (uint8_t c = 128; c; --c, p += 2)
     {
-        if (!arow[i]) continue;
-        uint8_t off = row6[i];
-        const uint8_t *w = want + row48[i];
-        for (uint8_t k = 6; k; --k, ++off, w += 8)
-        {
-            uint8_t bits = amask[off];
-            const uint8_t *c = w;
-            for (uint8_t b = 1; bits; b = (uint8_t)(b << 1), bits >>= 1, ++c)
+        uint16_t lo = p[0], hi = p[1];      /* строки 0..15, 16..23 */
+        if (!(lo | hi)) continue;
+        if (k > 0)
+            for (int8_t n = k; n; --n)
             {
-                if (!(bits & 1)) continue;
-                uint8_t a = isanim[*c & 0x7F];
-                if (!a) continue;
-                --a;
-                if (fill) acell[pos[a]] = (uint16_t)(off | ((uint16_t)b << 8));
-                ++pos[a];
+                lo >>= 1;
+                if (hi & 1) lo |= 0x8000;
+                hi >>= 1;
             }
-        }
+        else
+            for (int8_t n = k; n; ++n)
+            {
+                hi <<= 1;
+                if (lo & 0x8000) hi |= 1;
+                hi &= 0xFF;
+                lo <<= 1;
+            }
+        p[0] = lo;
+        p[1] = hi;
     }
 }
 
-/* списки клеток по amask (подсчёт, затем раскладка) */
-__attribute__((noinline)) static void build_alist(void)
+/* fetch сдвинул окно карты: dirty и amask — к новым строкам want */
+static void track_move(void)
 {
-    static const uint8_t bit[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
-    uint16_t pos[NANIM];
-    for (uint8_t a = 0; a < NANIM; ++a) pos[a] = 0;
-    alist_pass(pos, 0);
-    uint16_t s = 0;
-    for (uint8_t a = 0; a < NANIM; ++a)
+    int8_t k = 0;
+    int16_t dx = NOSHIFT;
+    if (!(rflags & RF_FULL))
     {
-        uint16_t n = pos[a];
-        a_beg[a] = s;
-        pos[a] = s;
-        s = (uint16_t)(s + n);
+        dx = fshift;                /* plms — lms до fetch */
+        if (dx == NOSHIFT) dx = lms_shift(plms, &k);
     }
-    a_beg[NANIM] = s;
-    alist_pass(pos, 1);
-    for (uint8_t k = 0; k < 16; ++k) avis[k] = 0;
-    for (uint8_t a = 0; a < NANIM; ++a)
-        if (a_beg[a + 1] != a_beg[a])
-        {
-            uint8_t c = anim_chars[a];
-            avis[c >> 3] |= bit[c & 7];
-        }
+    for (uint8_t i = 0; i < 24; ++i) plms[i] = lms[i];
+    if (dx == NOSHIFT || (k && dx))
+    {
+        rflags |= RF_FULL | RF_ANIM;
+        acc_ok = 0;
+        return;
+    }
+    if (k == 0) acc_dx += dx;
+    else if (acc_dx == 0) acc_k = (int8_t)(acc_k + k);
+    else acc_ok = 0;
+    if (k)
+    {
+        rows_move(dirty, drow, k);
+        rows_move(amask, arow, k);
+        crows_move(k);
+        if (k > 0) amask_rect((uint8_t)(24 - k), 23, 0, 47);
+        else amask_rect(0, (uint8_t)(-k - 1), 0, 47);
+    }
+    else if (dx)
+    {
+        mask_shift(dirty, dx);
+        mask_shift(amask, dx);
+        if (dx > 0) amask_rect(0, 23, (uint8_t)(48 - dx), 47);
+        else amask_rect(0, 23, 0, (uint8_t)(-dx - 1));
+    }
+}
+
+static void mark_row(uint8_t i)
+{
+    uint8_t *d = dirty + row6[i];
+    for (uint8_t k = 6; k; --k) *d++ = 0xFF;
+    drow[i] = 1;
+}
+
+/* рулон: поле на dy строк вверх (dy < 0 — вниз); строка состояния остаётся на месте */
+static void do_roll(int16_t dy, uint8_t v)
+{
+    uint8_t r0 = (uint8_t)roll, r1 = (uint8_t)(r0 + dy);
+    roll = r1;
+    *(volatile uint16_t *)0177664 = (uint16_t)(01000 | (uint8_t)(0330 + r1));
+    uint8_t l;
+    if (dy > 0)
+    {
+        for (l = 234; l >= 195; --l) lcopy(laddr(l, r1), laddr(l, r0));
+        l = 0;
+        if (dy < 8) l = (uint8_t)(8 - dy);
+        for (; l < 8; ++l) lclear(laddr(l, r1));     /* ушедший верх поля */
+        int16_t a = 193 - dy;
+        if (a < 8) a = 8;
+        for (uint8_t i = (uint8_t)((uint16_t)(a - 8 + v) >> 3); i < 24; ++i) mark_row(i);
+    }
+    else
+    {
+        for (l = 195; l <= 234; ++l) lcopy(laddr(l, r1), laddr(l, r0));
+        for (l = 235; l < (uint8_t)(235 - dy); ++l) lclear(laddr(l, r1));   /* хвост строки состояния */
+        int16_t b = 7 - dy;
+        if (b > 192) b = 192;
+        uint8_t i1 = (uint8_t)((uint16_t)(b - 8 + v) >> 3);
+        for (uint8_t i = 0; i <= i1; ++i) mark_row(i);
+    }
+    lclear(laddr(193, r1));
+    lclear(laddr(194, r1));
+}
+
+/* сдвиг на dx столбцов: открывшиеся столбцы */
+static void mark_cols(int16_t dx)
+{
+    uint8_t j0 = 0, j1;
+    if (dx > 0)
+    {
+        j0 = (uint8_t)(48 - dx);
+        j1 = 47;
+    }
+    else j1 = (uint8_t)(-dx - 1);
+    for (uint8_t i = 0; i < 24; ++i) mark_span(i, j0, j1);
 }
 
 void ti_frame(uint8_t draw)
@@ -414,8 +564,35 @@ void ti_frame(uint8_t draw)
         rflags &= (uint8_t)~RF_CHARS;
         coll_chars();
     }
+    if (rflags & RF_MOVED)
+    {
+        rflags &= (uint8_t)~RF_MOVED;
+        track_move();
+    }
     collide();
     if (!draw) return;
+
+    uint8_t mode = 0;               /* 1 — рулон на dy строк, 2 — ещё и сдвиг на dx столбцов */
+    int16_t dx = 0, dy = 0;
+    if (!(rflags & RF_FULL))
+    {
+        int8_t k = acc_k;
+        dx = acc_dx;
+        if (!acc_ok) dx = lms_shift(dlms, &k);
+        else if (k < -3 || k > 3 || dx <= -48 || dx >= 48) dx = NOSHIFT;
+        if (dx == NOSHIFT) rflags |= RF_FULL;
+        else
+        {
+            dy = (int16_t)(k * 8 + v - drawn_v);
+            if (dy < -16 || dy > 16) rflags |= RF_FULL;
+            else if (dx == 0)
+            {
+                if (dy != 0) mode = 1;
+            }
+            else if ((dx & 1) && HSCR) return;  /* нечётный шаг перехода в соседнюю половину не выводится */
+            else mode = 2;
+        }
+    }
 
     spr_scan(0, (uint8_t)(PY - 2), 25, hposp[0], 8, pm + 0x100, pm + 0x200, 0xFF);
     spr_scan(1, (uint8_t)(P2Y - 2), 22, hposp[2], 8, pm + 0x300, 0, 0xFF);
@@ -429,38 +606,40 @@ void ti_frame(uint8_t draw)
     {
         rflags &= (uint8_t)~RF_ANIM;
         find_anim();
-        rflags |= RF_ALIST;
     }
-    if (rflags & RF_ALIST)
-    {
-        rflags &= (uint8_t)~RF_ALIST;
-        build_alist();
-    }
-    if (v != drawn_v) rflags |= RF_FULL;
 
-    uint16_t gdw[8];   /* словами: так пишет glyph_diff */
-    uint8_t *gd = (uint8_t *)gdw, anyg = glyph_diff(gd);
+    uint8_t anyg = glyph_diff(gdb);
 
     if (rflags & RF_FULL)
     {
         draw_full(v);
         for (uint8_t k = 0; k < 144; ++k) dirty[k] = 0;
         for (uint8_t i = 0; i < 24; ++i) drow[i] = 0;
-        for (uint8_t n = 0; n < NSPR; ++n) mark_spr(&sp[n], v);
-        drawn_v = v;
+        for (uint8_t n = 0; n < NSPR; ++n) mark_spr(&sp[n], v, 0, 0);
         rflags &= (uint8_t)~RF_FULL;
     }
     else
     {
-        if (anyg) anim_dirty(gd);
+        if (dy) do_roll(dy, v);
+        if (mode == 2)
+        {
+            hshift(dx);
+            mark_cols(dx);
+        }
         for (uint8_t n = 0; n < NSPR; ++n)
         {
             struct spr *p = &sp[n], *o = &sp_old[n];
-            if (p->sum == o->sum && p->y0 == o->y0 && p->y1 == o->y1 && p->h == o->h) continue;
-            mark_spr(o, v);
-            mark_spr(p, v);
+            if (!mode && p->sum == o->sum && p->y0 == o->y0 && p->y1 == o->y1 && p->h == o->h) continue;
+            mark_spr(o, v, dy, dx);
+            mark_spr(p, v, 0, 0);
         }
+        if (anyg) anim_dirty();
     }
+    for (uint8_t i = 0; i < 24; ++i) dlms[i] = lms[i];
+    acc_dx = 0;
+    acc_k = 0;
+    acc_ok = 1;
+    drawn_v = v;
     draw_dirty(v);
     for (uint8_t n = 0; n < NSPR; ++n) sp_old[n] = sp[n];
     draw_status();

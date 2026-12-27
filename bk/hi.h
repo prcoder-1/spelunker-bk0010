@@ -14,6 +14,6 @@ struct hi_ops
     void (*main)();   /**< тело главного цикла (если FRAME сменился) */
     void (*dli)();    /**< DLI */
     void (*sound)();  /**< регистры POKEY -> AY (hiasm.s) */
-    void (*rprep)(uint8_t draw); /**< адреса строк DL_Game сменились -> RF_FETCH; часть строки состояния -> stat_txt */
+    void (*rprep)(uint8_t draw); /**< часть строки состояния -> stat_txt (RF_FETCH ставит dl_update) */
 };
 #define HI ((const struct hi_ops *)0120000)

@@ -56,18 +56,6 @@ void wr(uint16_t a, uint8_t v)
     else M(a) = v;
 }
 
-static uint16_t rnd = 1;
-
-uint8_t random8(void)
-{
-    uint16_t r = rnd;
-    r ^= (uint16_t)(r << 7);
-    r ^= (uint16_t)(r >> 9);
-    r ^= (uint16_t)(r << 8);
-    rnd = r;
-    return (uint8_t)r;
-}
-
 void hitclr(void)
 {
     uint16_t *p = (uint16_t *)coll;

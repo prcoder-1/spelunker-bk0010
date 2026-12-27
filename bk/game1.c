@@ -1,5 +1,8 @@
 /* Логика Spelunker, $044C-$1146: прокрутка, вспышка, сценарии, строка состояния, прыжок. */
 #include "game.h"
+#ifndef HOST
+#include "ti.h"
+#endif
 
 uint8_t bcd_add(uint8_t a, uint8_t b, uint8_t *c)
 {
@@ -67,9 +70,18 @@ void smooth_scroll(void)
     }
 }
 
-/* $0503: адреса LMS 24 строк DL_Game по $72/$73 */
+/* $0503: адреса LMS 24 строк DL_Game по $72/$73. DL_Game пишет только она: при тех же
+   $72/$73 запись не нужна; новые адреса — заново прочитать видимую карту (RF_FETCH) */
 void dl_update(void)
 {
+    static uint16_t last = 0xFFFF;
+    uint16_t key = (uint16_t)(SROW | (SCOL << 8));
+    if (key == last) return;
+    last = key;
+#ifndef HOST
+    dlkey = key;
+    rflags |= RF_FETCH;
+#endif
     uint8_t *p = &DLG(1);
     const uint16_t *r = rowtab + SROW;
     for (uint8_t i = 24; i; --i)

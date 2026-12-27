@@ -1,8 +1,11 @@
 /*
  * Ввод: клавиатура БК и джойстик/мышь «Марсианка» на порту 0177714 -> PORTA, TRIG0,
  * команды как KBCODE Atari ($B8/$B9).
- * Клавиатура БК не повторяет код при удержании: стрелка запоминается и действует,
- * пока нажата хоть одна клавиша (0177716, разряд 6 = 0); прыжок — несколько кадров.
+ * Контроллер клавиатуры видит одну клавишу и не повторяет код: стрелка запоминается и
+ * действует, пока нажата хоть одна клавиша (0177716, разряд 6 = 0); прыжок — несколько
+ * кадров. С другой клавишей работает только АР2, а заметна она лишь по вектору прерывания
+ * (0274 вместо 060): прерывание клавиатуры разрешено в 0177660 и принимается в коротком
+ * окне PSW = 0 раз в кадр. АР2 + стрелка — прыжок в сторону стрелки.
  */
 #include "plat.h"
 
@@ -29,6 +32,8 @@ static uint8_t command(uint8_t c)
 #ifdef TESTMODE
 /* проверка сборок: ввод по сценарию от номера игрового кадра, без клавиатуры */
 uint16_t tframe;
+
+void input_init(void) {}
 static uint16_t tr = 1;
 static uint8_t thold, tdir;
 
@@ -66,24 +71,59 @@ void input_frame(void)
     }
 }
 #else
+volatile uint8_t kcode;     /* код из прерывания клавиатуры, | 0200 — по вектору 0274 */
+volatile uint8_t kgot;
+void kint060(void);
+void kint274(void);
+void kintrti(void);
+asm("	.text\n"
+    "_kint060:\n"
+    "	movb	@$0177662, _kcode\n"
+    "	movb	$1, _kgot\n"
+    "	rti\n"
+    "_kint274:\n"
+    "	movb	@$0177662, _kcode\n"
+    "	bisb	$0200, _kcode\n"
+    "	movb	$1, _kgot\n"
+    "	rti\n"
+    "_kintrti:\n"
+    "	rti\n");
+
+void input_init(void)
+{
+    *(volatile uint16_t *)060 = (uint16_t)kint060;
+    *(volatile uint16_t *)062 = 0340;
+    *(volatile uint16_t *)0274 = (uint16_t)kint274;
+    *(volatile uint16_t *)0276 = 0340;
+    *(volatile uint16_t *)0100 = (uint16_t)kintrti;   /* 50 Гц БК-0011М и внешнее — мимо */
+    *(volatile uint16_t *)0102 = 0340;
+    *(volatile uint16_t *)0270 = (uint16_t)kintrti;
+    *(volatile uint16_t *)0272 = 0340;
+    (void)*(volatile uint8_t *)0177662;
+    *(volatile uint16_t *)0177660 = 0;
+}
+
 void input_frame(void)
 {
-    volatile uint16_t *kst = (volatile uint16_t *)0177660;
+    static uint8_t jbtn;      /* вторая кнопка джойстика в прошлом кадре */
     uint8_t fresh = 0;
-    if (*kst & 0200)
+    asm volatile ("mtps $0\n\tnop\n\tnop\n\tmtps $0340" ::: "memory");
+    if (kgot)
     {
+        kgot = 0;
         fresh = 1;
-        uint8_t c = *(volatile uint8_t *)0177662;
-        switch (c)
+        uint8_t c = kcode, c7 = c & 0177, arrow = 1;
+        switch (c7)
         {
         case 010: kdir = 4; break;    /* влево */
         case 031: kdir = 8; break;    /* вправо */
         case 032: kdir = 1; break;    /* вверх */
         case 033: kdir = 2; break;    /* вниз */
-        case 040: case 012: kjump = JUMP_FRAMES; break;
+        case 040: case 012: kjump = JUMP_FRAMES; arrow = 0; break;
         default:
         {
-            uint8_t k = command(c);
+            arrow = 0;
+            uint8_t k = command(c7);
             if (k)
             {
                 KEY = k;
@@ -91,6 +131,7 @@ void input_frame(void)
             }
         }
         }
+        if (arrow && (c & 0200)) kjump = JUMP_FRAMES;
     }
     /* клавиши отпущены; разряд опускается позже, чем приходит код (дребезг) — не в кадре нажатия */
     if (!fresh && (*(volatile uint16_t *)0177716 & 0100))
@@ -104,16 +145,34 @@ void input_frame(void)
         --kjump;
         fire = 1;
     }
-    /* джойстик «Электроника» и мышь: 1 вверх, 2 вправо, 4 вниз, 010 влево, кнопки 020..0200 */
+    /* джойстик и мышь: 1 вверх, 2 вправо, 4 вниз, 010 влево; 020, 040 — прыжок; 0100, 0200 —
+       Phantom Blaster, с ручкой вниз — динамит, вверх — вспышка (ручка тогда не двигает) */
     uint8_t j = *(volatile uint8_t *)0177714;
     if ((j & 5) != 5 && (j & 012) != 012)
     {
-        if (j & 1) d |= 1;
-        if (j & 4) d |= 2;
-        if (j & 010) d |= 4;
-        if (j & 2) d |= 8;
-        if (j & 0360) fire = 1;
+        if (j & 0300)
+        {
+            if (!jbtn)
+            {
+                uint8_t k = 0x21;
+                if (j & 4) k = 0x3A;
+                else if (j & 1) k = 0x38;
+                KEY = k;
+                KEY_NEW = 0xFF;
+            }
+            jbtn = 1;
+        }
+        else
+        {
+            jbtn = 0;
+            if (j & 1) d |= 1;
+            if (j & 4) d |= 2;
+            if (j & 010) d |= 4;
+            if (j & 2) d |= 8;
+        }
+        if (j & 060) fire = 1;
     }
+    else jbtn = 0;
     porta = (uint8_t)(0xFF ^ d);
     trig0 = 1;
     if (fire) trig0 = 0;
