@@ -23,7 +23,9 @@ void input_frame(void);
 extern uint8_t kdir;          /**< направление от стрелок (биты PORTA, 1 — нажато) */
 /** @brief Векторы и прерывание клавиатуры (после загрузки: векторы ДОС уже не нужны) */
 void input_init(void);
-/** @brief Тишина: регистры POKEY в 0 и в AY (sound_frame — HI->sound()) */
+/** @brief Регистры POKEY -> AY (sound_frame в оверлее PIC; страница — как была) */
+void sound_out(void);
+/** @brief Тишина: регистры POKEY в 0 и в AY */
 void sound_off(void);
 
 /* БК-0011М: экранные страницы 5 и 6. Видимая — в окне 040000; другую tiscr.s ставит туда же

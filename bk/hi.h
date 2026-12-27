@@ -13,7 +13,6 @@ struct hi_ops
     void (*vbi)();    /**< VBI */
     void (*main)();   /**< тело главного цикла (если FRAME сменился) */
     void (*dli)();    /**< DLI */
-    void (*sound)();  /**< регистры POKEY -> AY (hiasm.s) */
     void (*rprep)(uint8_t draw); /**< часть строки состояния -> stat_txt (RF_FETCH ставит dl_update) */
 };
 #define HI ((const struct hi_ops *)0120000)

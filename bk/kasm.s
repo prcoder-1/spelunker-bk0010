@@ -1,7 +1,7 @@
 / Чтение и запись карты (ядро): $4000-$7FFF — страница PG_MAPA, $8000-$99FF — PG_MAPB,
 / видна в окне 0120000. Страницу включают три MOV в 0177130 (строб, код, 0).
 	.include "gen/img.inc"
-	.globl	_map_rd, _map_wr, _fetch, _fshift, _dlkey, _rowtab, _pmod
+	.globl	_map_rd, _map_wr, _fetch, _fshift, _dlkey, _rowtab
 	.globl	_cur_code, _render_mapwr, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
 	.globl	_dirty, _drow, _amask, _arow, _avis, _crows
 	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tisafe, _tiksp
@@ -328,62 +328,14 @@ _vsync:	incb	_vcnt
 	mov	(sp)+, r0
 	rts	pc
 
-/ пульсация звука $40 (sound_frame, hiasm.s): громкость r2 канала AY r5 минус atab[фаза], фаза за кадр
-/ 50 Гц растёт на 16·cmod[k]/n (65536 — 31·15·28n/1789773 с, k: 15, 5, 3); медленнее трёх
-/ кадров и при n кратном 31 — без пульсации. Стек: k, f (n = f + 1). Портит r0
-_pmod:	mov	r1, -(sp)
-	mov	r2, -(sp)
-	mov	010(sp), r2
-	inc	r2
-	mov	r2, r0
-1:	sub	$037, r0
-	bgt	1b
-	beq	3f
-	mov	6(sp), r0
-	mov	$025774, r1
-	cmp	r0, $017
-	beq	2f
-	mov	$0101766, r1
-	cmp	r0, $5
-	beq	2f
-	mov	$0155757, r1
-2:	mov	r2, -(sp)
-	mov	r1, -(sp)
-	jsr	pc, ___udivhi3
-	cmp	(sp)+, (sp)+
-	cmp	r0, $02525
-	bhi	3f
-	asl	r0
-	asl	r0
-	asl	r0
-	asl	r0
-	mov	r5, r2
-	asl	r2
-	add	r0, mph(r2)
-	mov	mph(r2), r0
-	swab	r0
-	bic	$0177400, r0
-	asr	r0
-	asr	r0
-	asr	r0
-	movb	atab(r0), r0
-	sub	r0, (sp)
-	bge	3f
-	clr	(sp)
-3:	mov	(sp)+, r2
-	mov	(sp)+, r1
-	rts	pc
-
 	.data
 qb:	.byte	0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 9, 10, 11, 11, 12, 12, 13, 14, 14, 15, 16, 16, 17, 17, 18, 19
 	.byte	19, 20, 20, 21, 22, 22, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 30, 30, 31, 32, 32, 33, 33, 34, 35, 35, 36, 36, 37, 38, 38
 b39:	.word	0, 39, 78, 117, 156, 195
 bit8:	.byte	1, 2, 4, 010, 020, 040, 0100, 0200
 anim_bits:	.byte	0xFE, 0x11, 0x00, 0x3C, 0x00, 0x80, 0x01, 0x00, 0xFF, 0x0F, 0x00, 0xE0, 0x40, 0x00, 0x20, 0xF8	/ символы с анимацией глифа
-atab:	.byte	0,0,1,1,2,2,1,1,3,3,4,3,2,1,2,1,1,3,2,3,2,2,2,2,3,4,2,1,1,0,0,0	/ модель POKEY: $40, AUDF 18
 
 	.bss
-mph:	.=.+6
 hsp:	.=.+2
 _fshift:	.=.+2
 _dlkey:	.=.+2

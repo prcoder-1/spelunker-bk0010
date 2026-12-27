@@ -175,7 +175,7 @@ static void wait_start(void)
     {
         frame_end();
         mus_frame();
-        HI->sound();
+        sound_out();
         input_frame();
         if (KEY_NEW && KEY == 0x21) break;      /* пробел, кнопка 2 */
         if (trig0 || kdir) held = 0;            /* прыжок от стрелки — не кнопка 1 */
@@ -292,7 +292,7 @@ static void game_loop(void)
                 if ((HSCR & (TSTEP - 1)) != 1)
                 {
                     render_fetch();
-                    HI->sound();
+                    sound_out();
                     continue;
                 }
             }
@@ -305,7 +305,7 @@ static void game_loop(void)
 #endif
             render_frame(draw);
             HI->dli();
-            HI->sound();
+            sound_out();
             late = frame_end();
         }
         sound_off();

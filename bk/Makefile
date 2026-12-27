@@ -33,7 +33,7 @@ CFLAGS+=-DSMK
 KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
 HI_SRC=hihdr.s hiasm.s game1.c game2.c game3.c gen/imgb.s
 TI_SRC=tihdr.s tiasm.s tispr.s pfhit.s ti.c coll.c tiscr.s
-PIC_SRC=pichdr.s pic.c
+PIC_SRC=pichdr.s pic.c picsnd.s
 ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/GAMEPIC $(IMG)
 else ifeq ($(TARGET),bk10)
 ALL=$(BIN) $(IMG)

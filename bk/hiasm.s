@@ -1,7 +1,7 @@
 / Горячие места оверлея HI (страница PG_GAME): копирование спрайтов, звук, подготовка кадра.
 / Си-версии pm_copy и sound_update — в game2.c/game3.c под HOST (стенд).
 	.include "gen/img.inc"
-	.globl	_img_ptr, _pm_copy, _sound_update, _sound_frame, _rprep, _status_update, _bcd_add
+	.globl	_img_ptr, _pm_copy, _sound_update, _rprep, _status_update, _bcd_add
 	.globl	_lift2_update, _lift2_draw, _checkpoint, _cs_touch, _cs, _cs_gen, _map4000
 	.globl	_probe, _probe_env, _map_rd
 	.globl	_zp, _pm, _pokey, _img_b, _random8, _lms, _rflags, _stat_txt, _stat_part
@@ -279,171 +279,6 @@ _sound_update:
 	mov	(sp)+, r3
 	mov	(sp)+, r2
 	rts	pc
-
-/ void sound_frame(void): регистры POKEY (AUDF1..4, AUDC1..4) -> AY-3-8910 на 0177714.
-/ Канал A — POKEY 1, B — POKEY 2, C — громкий из POKEY 3 и 4. Чистый тон: период AY =
-/ 3,352·(AUDF+1); $A0, $E0 — тон без шума; 4-битный полином ($C0) — тон с периодом ×7,5,
-/ ×2,5 или ×1,5, если AUDF+1 кратно 3 или 5 (полином идёт с тактом процессора, канал берёт
-/ из него каждый 28·(AUDF+1)-й бит), кратно 15 — тишина; $40 (5-битный полином открывает
-/ 4-битный) — тот же тон, громкость пульсирует с периодом рисунка (31·15 отсчётов, pmod);
-/ прочие искажения — шум с частотой отсчётов POKEY (период шума AY ≈ 1,7·(AUDF+1) для $80,
-/ ≈ 5·(AUDF+1) с 5-битным полиномом, не больше 31). AUDC разряд 4 (только громкость) — тишина.
-_sound_frame:
-	mov	r2, -(sp)
-	mov	r3, -(sp)
-	mov	r4, -(sp)
-	mov	r5, -(sp)
-	tstb	ay_ok
-	bne	1f
-	mov	$0, @$0177714		/ первый чип TurboSound
-1:	mov	$077, r4		/ mix
-	clr	r3			/ noise
-	clr	r5			/ k
-2:	mov	r5, r1			/ канал POKEY
-	cmp	r5, $2
-	bne	3f
-	movb	_pokey+7, r0
-	bic	$0177760, r0
-	movb	_pokey+5, r2
-	bic	$0177760, r2
-	cmp	r0, r2
-	blos	3f
-	inc	r1
-3:	asl	r1
-	movb	_pokey+1(r1), r2	/ c
-	movb	_pokey(r1), r1		/ f
-	bic	$0177400, r1
-	mov	r2, r0
-	bic	$0177760, r0		/ vol
-	bit	$020, r2
-	beq	4f
-	clr	r0
-4:	movb	r0, vol
-	mov	r2, -(sp)
-	mov	r1, -(sp)
-	inc	r1			/ n = f + 1; период = 3n + (90n >> 8)
-	mov	r1, r0
-	asl	r0
-	add	r0, r1
-	mov	r0, r2
-	asl	r0
-	asl	r0
-	add	r0, r2
-	asl	r0
-	add	r0, r2
-	asl	r0
-	asl	r0
-	add	r0, r2
-	clrb	r2
-	swab	r2
-	add	r2, r1			/ p
-	mov	2(sp), r2
-	bic	$0177437, r2		/ искажение
-	cmp	r2, $0240
-	beq	5f
-	cmp	r2, $0340
-	beq	5f
-	cmp	r2, $0300
-	beq	10f
-	cmp	r2, $0100
-	bne	6f
-10:	mov	(sp), r0		/ (f + 1) mod 15 - 15
-	inc	r0
-8:	sub	$017, r0
-	bge	8b
-	movb	pmul+017(r0), r0
-	beq	9f
-	mov	r0, -(sp)		/ k
-	cmp	r2, $0100
-	bne	11f
-	movb	vol, r2
-	jsr	pc, _pmod
-	movb	r2, vol
-11:	mov	(sp)+, r2
-	clr	r0			/ p * k / 2, не больше 07777
-8:	add	r1, r0
-	sob	r2, 8b
-	asr	r0
-	mov	r0, r1
-	cmp	r1, $07777
-	blos	5f
-	mov	$07777, r1
-	br	5f
-9:	clrb	vol
-5:	bicb	bitt(r5), r4
-	br	7f
-6:	tstb	vol
-	beq	7f
-	bicb	bitn(r5), r4
-	mov	(sp), r3		/ период шума от n = f + 1
-	inc	r3
-	tstb	r2
-	bmi	12f
-	mov	r3, r0			/ 5n
-	asl	r3
-	asl	r3
-	add	r0, r3
-	br	13f
-12:	mov	r3, r0			/ $80: 1,625n
-	asr	r0
-	add	r0, r3
-	asr	r0
-	asr	r0
-	add	r0, r3
-13:	cmp	r3, $037
-	blos	7f
-	mov	$037, r3
-7:	cmp	(sp)+, (sp)+
-	mov	r5, r2
-	asl	r2
-	mov	r1, r0
-	jsr	pc, ayw
-	inc	r2
-	mov	r1, r0
-	swab	r0
-	bic	$0177760, r0
-	jsr	pc, ayw
-	mov	r5, r2
-	add	$010, r2
-	movb	vol, r0
-	jsr	pc, ayw
-	inc	r5
-	cmp	r5, $3
-	bhis	14f
-	jmp	2b
-14:	mov	r3, r0
-	bic	$0177740, r0
-	mov	$6, r2
-	jsr	pc, ayw
-	mov	r4, r0
-	mov	$7, r2
-	jsr	pc, ayw
-	movb	$1, ay_ok
-	mov	(sp)+, r5
-	mov	(sp)+, r4
-	mov	(sp)+, r3
-	mov	(sp)+, r2
-	rts	pc
-
-/ регистр r2 AY := младший байт r0, если изменился (портит r0)
-ayw:	tstb	ay_ok
-	beq	1f
-	cmpb	r0, ay_cur(r2)
-	beq	2f
-1:	movb	r0, ay_cur(r2)
-	mov	r0, -(sp)
-	mov	$0377, r0		/ номер регистра инвертирован (старший байт 0)
-	sub	r2, r0
-	mov	r0, @$0177714
-	mov	(sp)+, r0
-	comb	r0
-	movb	r0, @$0177714
-2:	rts	pc
-
-bitt:	.byte	1, 2, 4
-bitn:	.byte	010, 020, 040
-pmul:	.byte	0, 017, 017, 5, 017, 3, 5, 017, 017, 5, 3, 017, 5, 017, 017	/ по (AUDF+1) mod 15
-	.even
 
 / void rprep(uint8_t draw): при выводе — изменившаяся часть строки состояния в stat_txt (части,
 / отмеченные status_update, сверяются с копией sts; не больше части за кадр), stat_part — её номер
@@ -907,9 +742,6 @@ nfb:	.byte	0, 06, 0, 0, 0, 0, 0, 0, 0, 0, 027, 0, 0100, 0, 020, 0200	/ без о
 psb:	.byte	0, 020, 0, 0, 0100, 0200, 01, 0, 0, 0, 0367, 0210, 0341, 013, 060, 0370	/ проходимые ($1B16)
 
 	.bss
-ay_cur:	.=.+016
-ay_ok:	.=.+1
-vol:	.=.+1
 spart:	.=.+1
 st_dirty:	.=.+1		/ части строки, которые мог сменить status_update
 st_ok:	.=.+1
