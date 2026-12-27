@@ -83,7 +83,7 @@ constexpr uint8_t PAL_TITLE = 11;
 
 static void palette(uint8_t n)
 {
-    pal_reg = (uint16_t)((n << 8) | 040000);
+    pal_reg = (uint16_t)(n << 8);   /* разряд 14 = 0: кадровое прерывание (TI->present) */
     if (is_bk11) scr_show();
 }
 

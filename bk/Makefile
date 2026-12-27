@@ -24,7 +24,7 @@ LIBGCC=$(shell $(CC) -m10 -m1801vm1 -msoft-float $(OPT_FLAG) -print-libgcc-file-
 CFLAGS=-std=gnu23 -fomit-frame-pointer -msoft-float -fcprop-registers -nostartfiles -nodefaultlibs -nostdlib \
 	-m10 -m1801vm1 $(OPT_FLAG) -fexec-charset=KOI8-R -I. -I$(XGCC)/include \
 	-DVERSION=$(VERSION) -DBUILD_DATE=$(BUILD_DATE) -DPROJECT=\"$(strip $(PROJECT))\" $(DEBUG)
-ASFLAGS=-mno-fpu -mlimited-eis
+ASFLAGS=-mno-fpu -mlimited-eis $(ASDEBUG)
 
 # ядро: helpers.s/div.s подменяют __mulhi3/__divhi3 из libgcc (div.s — верное знаковое деление)
 KERNEL_SRC=crt0.s memory.s helpers.s div.s tools.c main.c
@@ -32,7 +32,7 @@ ifeq ($(TARGET),smk)
 CFLAGS+=-DSMK
 KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
 HI_SRC=hihdr.s hiasm.s game1.c game2.c game3.c gen/imgb.s
-TI_SRC=tihdr.s tiasm.s pfhit.s ti.c coll.c tiscr.s
+TI_SRC=tihdr.s tiasm.s tispr.s pfhit.s ti.c coll.c tiscr.s
 ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(IMG)
 else ifeq ($(TARGET),bk10)
 ALL=$(BIN) $(IMG)
@@ -45,7 +45,7 @@ TI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(TI_SRC)))
 
 # данные в страницах СМК (pack.py, их *_FILES — в files.h); на дискету кладутся следом
 include gen/img.mk
-DATA=gen/IMGW gen/IMG7 gen/MAP0A1 gen/MAP0A2 gen/MAP0B gen/MAP2A1 gen/MAP2A2 gen/MAP2B gen/TITLE
+DATA=gen/TI7 gen/IMGW gen/IMG7 gen/MAP0A1 gen/MAP0A2 gen/MAP0B gen/MAP2A1 gen/MAP2A2 gen/MAP2B gen/TITLE
 
 .PHONY: all asm-files sizes clean
 .SECONDARY:
@@ -68,6 +68,11 @@ $(B)/kasm.o $(B)/hiasm.o $(B)/tiasm.o: gen/img.inc
 # данные из образа памяти Atari (../unpacked)
 gen/img.h gen/img.mk gen/img.inc gen/imgb.s $(DATA) gen/tabs.c: tools/gen_data.py
 	python3 -I tools/gen_data.py ../unpacked gen
+
+$(B)/coll.o: gen/colltab.c
+gen/colltab.c: tools/mkcoll.py
+	python3 -I tools/mkcoll.py $@ gen/TI7
+gen/TI7: gen/colltab.c
 
 # шрифт уже лежит в font.s; пересоздать — make font
 font:

@@ -12,7 +12,8 @@
 #include "plat.h"
 #endif
 
-/* символы, глифы которых меняет игра (вывод отслеживает их клетки) */
+#if defined(HOST) || defined(PFTEST)
+/* символы, глифы которых меняет игра (вывод отслеживает их клетки); тот же список — в tools/mkcoll.py */
 const uint8_t anim_chars[NANIM] = {
     1, 2, 3, 4, 5, 6, 7, 8, 0x0C, 0x1A, 0x1B, 0x1C, 0x1D, 0x2F, 0x30,
     0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B,
@@ -22,11 +23,7 @@ uint8_t isanim[128];
 /* точки байта глифа (4 бита, бит 3 — левая): значения 2; 1|2; любые (и 3 — для стенда;
    на БК pf_hit в tiasm.s проверяет t12 | t3 как tany) */
 uint8_t t2[256], t12[256], tany[256];
-#if defined(HOST) || defined(PFTEST)
 static uint8_t t3[256];
-#endif
-/* символ: бит 0 — есть точки 1, бит 1 — 2, бит 2 — 3 */
-uint8_t cflags[128];
 /* байт глифа: бит 0 — есть точки 1, бит 1 — 2, бит 2 — 3 */
 uint8_t gflag[256];
 /* 4 точки байта спрайта в клетке со смещением off = -3..7: bsh[off + 3][байт] */
@@ -40,9 +37,7 @@ void coll_init(void)
             uint8_t px = (uint8_t)((g >> (6 - 2 * q)) & 3), b = (uint8_t)(8 >> q);
             if (px == 2) t2[g] |= b;
             if (px == 1 || px == 2) t12[g] |= b;
-#if defined(HOST) || defined(PFTEST)
             if (px == 3) t3[g] |= b;
-#endif
             if (px) tany[g] |= b;
             static const uint8_t pf[4] = { 0, 1, 2, 4 };
             gflag[g] |= pf[px];
@@ -57,6 +52,12 @@ void coll_init(void)
             bsh[k][d] = r;
         }
 }
+#else   /* на БК — готовые данные (tools/mkcoll.py, те же формулы) */
+#include "gen/colltab.c"
+void coll_init(void) {}
+#endif
+/* символ: бит 0 — есть точки 1, бит 1 — 2, бит 2 — 3 */
+uint8_t cflags[128];
 
 static uint8_t glyph_flags(const uint8_t *g)
 {

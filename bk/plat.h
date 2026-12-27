@@ -30,7 +30,7 @@ void sound_off(void);
 constexpr uint16_t MEMREG5 = 017400;  /**< 0177716: окно 040000 — стр. 5, 0100000 — стр. 6 */
 constexpr uint16_t MEMREG6 = 074400;  /**< ... и наоборот */
 extern uint8_t scr6;          /**< видна (и в окне 040000) страница 6 */
-extern uint16_t pal_reg;      /**< 0177662 без разряда буфера: палитра, таймер выключен */
+extern uint16_t pal_reg;      /**< 0177662 без разряда буфера: палитра, кадровый таймер включён */
 /** @brief Показать страницу scr6 (только БК-0011М) */
 static inline void scr_show(void)
 {

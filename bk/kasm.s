@@ -2,7 +2,9 @@
 / видна в окне 0120000. Страницу включают три MOV в 0177130 (строб, код, 0).
 	.include "gen/img.inc"
 	.globl	_map_rd, _map_wr, _fetch, _fshift, _dlkey, _rowtab, _pmod
-	.globl	_cur_code, _render_mapwr, _map4000, _lms, _want, _wantp, _rflags
+	.globl	_cur_code, _render_mapwr, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
+	.globl	_dirty, _drow, _amask, _arow, _avis, _crows
+	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tisafe, _tiksp
 
 / код 0177130 страницы n в режиме Std10 (как PCODE в smk.h)
 PCA = 060 | 02000 | 4			/ PG_MAPA = 3
@@ -11,6 +13,7 @@ RF_MOVED = 040
 
 	.text
 / uint8_t map_rd(uint16_t a)
+pgs_beg:
 _map_rd:
 	mov	2(sp), r0
 	mov	$06, @$0177130
@@ -36,6 +39,7 @@ _map_wr:
 	cmp	r0, $040000
 	bne	3f
 	movb	r1, _map4000		/ копия флага оверлея
+	incb	_cs_gen			/ символы $40-$4A теперь может менять другой код
 3:	mov	$06, @$0177130
 	cmp	r0, $0100000
 	bhis	1f
@@ -184,6 +188,147 @@ fpg:	mov	$06, @$0177130
 	mov	$0, @$0177130
 	rts	pc
 
+/ void render_mapwr(uint16_t a, uint8_t v) (из map_wr, стек тот же): видимая клетка a — в want,
+/ dirty, drow; анимированный символ — ещё amask, arow, avis, crows. Строки want — строки карты
+/ с frow (rowtab: по 39 строк в блоке 4 КБ, через 0150 байт): строка адреса a — qb[кусок 64 байта]
+/ или следующая, а окно строки (lms, 48 байт) может начаться ещё в предыдущей
+pgs_end:				/ map_rd..fetch включают страницы сами — тут прерывание их не трогает
+_render_mapwr:
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mov	012(sp), r0		/ a
+	mov	r0, r1
+	asl	r1
+	asl	r1
+	swab	r1
+	bic	$0177700, r1
+	movb	qb(r1), r1
+	mov	r0, r2
+	clrb	r2
+	swab	r2
+	asr	r2
+	asr	r2
+	asr	r2
+	bic	$1, r2			/ (a >> 12) * 2
+	add	b39-010(r2), r1		/ строка карты
+	asl	r1
+	sub	frow, r1
+	add	$_rowtab-2, r1		/ 2 * (строка - SROW - 1)
+	mov	$3, r3
+1:	cmp	r1, $056
+	bhi	2f
+	mov	r0, r2
+	sub	_lms(r1), r2
+	cmp	r2, $060
+	blo	3f
+2:	add	$2, r1
+	sob	r3, 1b
+	br	9f
+3:	mov	r1, r3			/ r1 = 2i, r2 = d
+	asl	r3
+	asl	r3
+	asl	r3
+	mov	r3, r0
+	asl	r3
+	add	r0, r3
+	add	_wantp, r3
+	add	r2, r3
+	movb	014(sp), (r3)		/ want[48i + d] = v
+	mov	r1, r3
+	asr	r3
+	movb	$1, _drow(r3)
+	add	r1, r3
+	asl	r3
+	mov	r2, r0
+	asr	r0
+	asr	r0
+	asr	r0
+	add	r0, r3			/ k = 6i + (d >> 3)
+	bic	$0177770, r2
+	movb	bit8(r2), r2
+	bisb	r2, _dirty(r3)
+	movb	014(sp), r0
+	bic	$0177600, r0		/ c
+	mov	r0, r4
+	asr	r4
+	asr	r4
+	asr	r4
+	mov	r0, r5
+	bic	$0177770, r5
+	movb	bit8(r5), r5
+	bitb	r5, anim_bits(r4)
+	beq	9f
+	bisb	r2, _amask(r3)
+	asr	r1
+	movb	$1, _arow(r1)
+	bisb	r5, _avis(r4)
+	asl	r0
+	asl	r0
+	mov	r1, r4
+	asr	r4
+	asr	r4
+	asr	r4
+	add	r4, r0
+	bic	$0177770, r1
+	bisb	bit8(r1), _crows(r0)
+9:	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
+
+/ кадровое прерывание БК-0011М (вектор 0100, строка развёртки 256): счёт кадров и отложенный рулон
+/ TI->present — в гашении, до защёлки смещения (строка 280). Не в коде, включающем страницы
+/ (cur_code ещё не тот), а в TI (её стек выше 0100000) — только при tisafe, на стеке ядра под tiksp
+TICODE = 060 | 02001			/ PG_TITLE = 9
+_vsync:	incb	_vcnt
+	tstb	_rpend
+	beq	9f
+	cmp	sp, $0100000
+	blo	1f
+	tstb	_tisafe
+	beq	9f
+	mov	sp, hsp
+	mov	_tiksp, sp
+	jsr	pc, 5f
+	mov	hsp, sp
+9:	rti
+1:	cmp	(sp), $pgs_beg
+	blo	2f
+	cmp	(sp), $pgs_end
+	blo	9b
+2:	cmp	(sp), $_smk_set
+	blo	3f
+	cmp	(sp), $smk_end
+	blos	9b
+3:	jsr	pc, 5f
+	rti
+5:	mov	r0, -(sp)
+	mov	r1, -(sp)
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mov	$06, @$0177130
+	mov	$TICODE, @$0177130
+	mov	$0, @$0177130
+	mov	@$0120004, r0
+	jsr	pc, (r0)
+	mov	$06, @$0177130
+	mov	_cur_code, @$0177130
+	mov	$0, @$0177130
+	clrb	_rpend
+	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	mov	(sp)+, r1
+	mov	(sp)+, r0
+	rts	pc
+
+
 / пульсация звука $40 (sound_frame, hiasm.s): громкость r2 канала AY r5 минус atab[фаза], фаза за кадр
 / 50 Гц растёт на 16·cmod[k]/n (65536 — 31·15·28n/1789773 с, k: 15, 5, 3); медленнее трёх
 / кадров и при n кратном 31 — без пульсации. Стек: k, f (n = f + 1). Портит r0
@@ -231,10 +376,16 @@ _pmod:	mov	r1, -(sp)
 	rts	pc
 
 	.data
+qb:	.byte	0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 9, 10, 11, 11, 12, 12, 13, 14, 14, 15, 16, 16, 17, 17, 18, 19
+	.byte	19, 20, 20, 21, 22, 22, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 30, 30, 31, 32, 32, 33, 33, 34, 35, 35, 36, 36, 37, 38, 38
+b39:	.word	0, 39, 78, 117, 156, 195
+bit8:	.byte	1, 2, 4, 010, 020, 040, 0100, 0200
+anim_bits:	.byte	0xFE, 0x11, 0x00, 0x3C, 0x00, 0x80, 0x01, 0x00, 0xFF, 0x0F, 0x00, 0xE0, 0x40, 0x00, 0x20, 0xF8	/ символы с анимацией глифа
 atab:	.byte	0,0,1,1,2,2,1,1,3,3,4,3,2,1,2,1,1,3,2,3,2,2,2,2,3,4,2,1,1,0,0,0	/ модель POKEY: $40, AUDF 18
 
 	.bss
 mph:	.=.+6
+hsp:	.=.+2
 _fshift:	.=.+2
 _dlkey:	.=.+2
 frow:	.=.+2

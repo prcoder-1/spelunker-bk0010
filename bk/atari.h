@@ -115,6 +115,7 @@ extern uint8_t cs[0x400];   /* набор символов $3C00-$3FFF */
 /* отметить символы c0..c0+n-1 как изменённые (вывод и столкновения порта; не логика оригинала) */
 extern uint8_t csd_coll[16], csd_draw[16];
 void cs_touch(uint8_t c0, uint8_t n);
+extern uint8_t cs_gen;        /* растёт при записи в cs не через CSP и при смене оверлея */
 extern const uint16_t rowtab[216]; /* $BC00: адреса строк карты (MakeRowTab) */
 extern const uint8_t charset0[1024];
 

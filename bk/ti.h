@@ -11,6 +11,7 @@ struct ti_ops
 {
     void (*init)();               /**< bss оверлея, таблицы цветов, палитра */
     void (*frame)(uint8_t draw);  /**< столкновения кадра и вывод */
+    void (*present)(void);        /**< (кадровое прерывание) отложенный рулон: регистр, строка состояния */
 };
 #define TI ((const struct ti_ops *)0120000)
 
@@ -34,5 +35,10 @@ extern uint16_t lms[24];        /**< адреса строк карты для w
 extern uint16_t dlkey;          /**< (ядро) dl_update: SROW | SCOL << 8 последнего DL_Game */
 extern int16_t fshift;          /**< (ядро) fetch: сдвиг всех строк на столбцы, 0x7FFF — не сдвиг */
 extern uint16_t roll;           /**< рулон экрана (строки), 0 — как после vram_clear */
+extern uint16_t sroll;          /**< рулон, при котором нарисована строка состояния */
+extern volatile uint8_t vcnt;   /**< кадровые прерывания (БК-0011М) */
+extern volatile uint8_t rpend;  /**< рулон ждёт кадрового прерывания */
+extern uint8_t rpost;           /**< (TI) рулон отложен до кадрового прерывания */
+extern volatile uint8_t tisafe; /**< (TI) прерывание может выполнить TI->present */
 extern uint8_t stat_part;       /**< обновлённая часть stat_txt: строка 0..3, 4 — вся */
 extern uint8_t stat_txt[168];

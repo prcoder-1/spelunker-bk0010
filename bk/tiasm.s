@@ -1,10 +1,11 @@
 / Вывод клеток игрового поля (оверлей TI, страница PG_TITLE). Глифы в формате БК — в cs_bk
 / (сегмент 7 страницы TI) по плоскостям: байт строки l символа c — CSBKC + l*0400 + (int8)c,
 / символ, прочитанный movb со знаком, сразу служит индексом. Таблицы сегмента 7 заполняет ti_init.
-	.globl	_draw_full, _draw_dirty, _glyph_diff, _spr_lines, _scn
+	.globl	_draw_full, _draw_dirty, _glyph_diff
 	.globl	_wantp, _dirty, _drow, _cs, _rflags, _csd_draw, _cs_drawn, _avis, _bsh, _exp4
 	.globl	_sdt, _rspr, _rjlo, _rjhi, _nab, _roll, _amask, _arow, _gdb, _crows
-	.globl	_mask_shift, _amask_rect, _anim_dirty
+	.globl	_mask_shift, _amask_rect, _anim_dirty, _do_roll, _ti_present, _st_lo, _st_n, cp24e, cl24e
+	.globl	_rpost, _sroll
 
 CSBK = 0170000				/ 8 плоскостей по 0400
 CSBKC = CSBK + 0200
@@ -48,12 +49,12 @@ rowset:
 	bne	1f
 	mov	dv, l0			/ верхняя строка поля: строки глифа v..7
 	sub	dv, nl
-	br	2f
+	br	rowln
 1:	cmp	r5, $027
-	bne	2f
+	bne	rowln
 	mov	dv, nl			/ нижняя: 0..v
 	inc	nl
-2:	add	l0, r0
+rowln:	add	l0, r0			/ вход с готовыми sl0 (в r0), l0, nl
 	mov	r0, sa
 	mov	r0, r1
 	add	nl, r1
@@ -459,77 +460,387 @@ gcmp:	cmp	(r4), (r3)
 	mov	$1, r0
 	rts	pc
 
-/ void spr_lines(void): строки спрайта по scn (ti.c struct scan) — первая и последняя
-/ непустая, контрольная сумма: сдвиг по кругу и + байт (у P0+P1 — a | b, затем ещё a)
-SC_A = _scn
-SC_B = _scn+2
-SC_LEN = _scn+4
-SC_NM = _scn+6
-SC_S = _scn+010
-SC_SUM = _scn+012
-SC_Y0 = _scn+014
-SC_Y1 = _scn+015
-_spr_lines:
+/ void do_roll(int16_t dy, uint8_t v, uint8_t async): рулон — поле на dy строк вверх (dy < 0 — вниз,
+/ |dy| <= 16). Открывшиеся строки поля — заново (rowpart, без dirty); регистр смещения и строку
+/ состояния — ti_present: сразу или (async, |dy| <= 2: открывшиеся строки до него — за краем поля
+/ на месте разделителя и пустых строк) в кадровом прерывании (rpost -> rpend)
+_do_roll:
 	mov	r2, -(sp)
 	mov	r3, -(sp)
 	mov	r4, -(sp)
 	mov	r5, -(sp)
-	mov	SC_LEN, r3
-	beq	9f
-	mov	SC_A, r1
-	mov	SC_B, r2
-	mov	SC_S, r4
-	mov	SC_SUM, r5
-	tst	r2
-	bne	20f
-	mov	SC_NM, r2
-1:	movb	(r1)+, r0
-	bic	r2, r0
-	bne	3f
-	inc	r4
-	sob	r3, 1b
-	br	8f
-3:	movb	r4, SC_Y0
-	br	5f
-4:	movb	(r1)+, r0
-	bic	r2, r0
-	beq	6f
-5:	movb	r4, SC_Y1
-	asl	r5
-	adc	r5
-	add	r0, r5
-6:	inc	r4
-	sob	r3, 4b
-	br	8f
-20:	movb	(r1)+, r0
-	bisb	(r2)+, r0
+	movb	014(sp), r0
 	bic	$0177400, r0
-	bne	23f
-	inc	r4
-	sob	r3, 20b
-	br	8f
-23:	movb	r4, SC_Y0
-	br	25f
-24:	movb	(r1)+, r0
-	bisb	(r2)+, r0
+	mov	r0, dv
+	mov	012(sp), rdy
+	movb	_roll, r0
 	bic	$0177400, r0
-	beq	26f
-25:	movb	r4, SC_Y1
-	asl	r5
-	adc	r5
-	add	r0, r5
-	movb	-1(r1), r0
+	mov	r0, rr0
+	add	rdy, r0
 	bic	$0177400, r0
-	add	r0, r5
-26:	inc	r4
-	sob	r3, 24b
-8:	mov	r5, SC_SUM
-9:	mov	(sp)+, r5
+	mov	r0, _roll
+	mov	r0, rr1
+	tstb	016(sp)
+	beq	1f
+	movb	$1, _rpost
+	br	2f
+1:	jsr	pc, _ti_present
+2:
+	tst	rdy			/ открывшиеся строки поля r4..rsb
+	bmi	8f
+	mov	$0301, r4
+	sub	rdy, r4
+	cmp	r4, $010
+	bge	81f
+	mov	$010, r4
+81:	mov	$0300, rsb
+	br	9f
+8:	mov	$010, r4
+	mov	$7, r0
+	sub	rdy, r0
+	cmp	r0, $0300
+	ble	82f
+	mov	$0300, r0
+82:	mov	r0, rsb
+9:	mov	r4, r0
+	sub	$010, r0
+	add	dv, r0
+	mov	r0, r5
+	asr	r5
+	asr	r5
+	asr	r5			/ строка поля
+	bic	$0177770, r0
+	mov	r0, r2			/ первая строка глифа
+	mov	$010, r3
+	sub	r0, r3
+	mov	rsb, r0
+	sub	r4, r0
+	inc	r0
+	cmp	r3, r0
+	blos	91f
+	mov	r0, r3
+91:	add	r3, r4
+	jsr	pc, rowpart
+	cmp	r4, rsb
+	ble	9b
+	mov	(sp)+, r5
 	mov	(sp)+, r4
 	mov	(sp)+, r3
 	mov	(sp)+, r2
 	rts	pc
 
+
+/ void ti_present(void): рулон rr0 -> rr1 (rdy) — регистр смещения (защёлкнется в строке 280),
+/ ушедший верх поля, строка состояния на место (развёртка 195..234: копируются только непустые
+/ слова её строк — st_lo, st_n по строкам текста, их считает draw_status; повтор строки ANTIC 7 не
+/ копируется), разделитель 193, 194 и ушедший низ строки состояния — нулями. r2-r5 не сохраняет:
+/ их сохраняют do_roll и кадровое прерывание
+_ti_present:
+	mov	rr1, r0
+	add	$0330, r0
+	bic	$0177400, r0
+	bis	$01000, r0
+	mov	r0, @$0177664
+	tst	rdy			/ dy > 0: верх поля 8-dy..7 — до начала следующего кадра
+	bmi	3f
+	mov	$010, r5
+	sub	rdy, r5
+2:	mov	r5, r0
+	jsr	pc, vac
+	inc	r5
+	cmp	r5, $010
+	blt	2b
+3:
+	mov	$047, r0		/ строки состояния: dy > 0 — снизу вверх, dy < 0 — сверху вниз
+	mov	$-0100, rstep
+	tst	rdy
+	bpl	1f
+	clr	r0
+	mov	$0100, rstep
+1:	add	$0303+YOFF, r0
+	mov	r0, r1
+	add	rr0, r0
+	jsr	pc, lad
+	mov	r0, r4			/ источник
+	mov	r1, r0
+	add	rr1, r0
+	jsr	pc, lad
+	mov	r0, r3			/ приёмник
+	tst	rdy
+	bmi	5f
+	mov	$3, srw			/ dy > 0: строки текста 3..0; у каждой сначала dy нижних строк
+2:	mov	srw, r0			/ (на их месте была следующая строка текста)
+	inc	r0
+	cmp	r0, $3
+	blos	3f
+	mov	$-1, r0			/ под строкой 3 — пустые строки
+3:	mov	rdy, r1
+	cmp	r1, $010
+	blos	4f
+	mov	$-2, r0
+4:	jsr	pc, srows
+	dec	srw
+	bge	2b
+	br	10f
+5:	clr	srw			/ dy < 0: строки текста 0..3; сначала -dy верхних
+6:	mov	srw, r0
+	dec	r0			/ над строкой 0 — разделитель: пустой при |dy| <= 2, иначе поле
+	bge	7f
+	cmp	rdy, $-2
+	bge	7f
+	dec	r0
+7:	mov	rdy, r1
+	neg	r1
+	cmp	r1, $010
+	blos	8f
+	mov	$-2, r0			/ |dy| > 8: граничные — всей ширины
+8:	jsr	pc, srows
+	inc	srw
+	cmp	srw, $3
+	blos	6b
+10:	tst	rdy			/ dy < 0: низ строки состояния 235..234-dy
+	bpl	12f
+	mov	$0353, r5
+	mov	r5, r4
+	sub	rdy, r4
+11:	mov	r5, r0
+	jsr	pc, vac
+	inc	r5
+	cmp	r5, r4
+	blt	11b
+12:	mov	$0301, r0		/ разделитель 193, 194
+	jsr	pc, vac
+	mov	$0302, r0
+	jsr	pc, vac
+	mov	rr1, _sroll
+	rts	pc
+
+/ r0 — строка развёртки + YOFF + рулон -> адрес её байта 8
+lad:	bic	$0177400, r0
+	swab	r0
+	clc
+	ror	r0
+	asr	r0
+	add	$VRAM+010, r0
+	rts	pc
+
+/ строки строки текста srw (r1 = |dy| первых по ходу — граничные, на их месте была строка
+/ текста r0: -1 — пустая, -2 — строка поля, т. е. вся ширина); r4, r3 — источник и приёмник
+srows:	mov	srw, r2
+	movb	srlen(r2), r5		/ строк
+	cmp	r1, r5
+	blos	1f
+	mov	r5, r1
+1:	sub	r1, r5			/ не граничных
+	mov	r5, -(sp)
+	mov	r1, r5
+	mov	r0, r1			/ граничные: объединение со строкой r0
+	mov	srw, r0
+	jsr	pc, sun
+	clr	salt
+	jsr	pc, srun
+	mov	(sp)+, r5
+	mov	srw, r0
+	mov	$-1, r1
+	jsr	pc, sun
+	clr	salt			/ ANTIC 7 при |dy| = 1: через строку — та же
+	cmp	srw, $3
+	bne	2f
+	cmp	rdy, $1
+	beq	3f
+	cmp	rdy, $-1
+	bne	2f
+3:	inc	salt
+2:	jmp	srun
+
+/ r0, r1 — строки текста (r1: -1 — нет, -2 — вся ширина) -> son, sen: смещение первого
+/ непустого слова их объединения и вход в cp24 (0 — пусто). r3 цел
+sun:	cmp	r1, $-2
+	bne	1f
+	clr	r0
+	mov	$030, r2
+	br	6f
+1:	clr	r2
+	bisb	_st_n(r0), r2
+	movb	_st_lo(r0), r0
+	bic	$0177400, r0
+	tst	r1
+	bmi	6f
+	mov	r3, -(sp)
+	clr	r3
+	bisb	_st_n(r1), r3
+	beq	5f
+	movb	_st_lo(r1), r1
+	bic	$0177400, r1
+	tst	r2
+	bne	2f
+	mov	r1, r0			/ первая пуста — вторая
+	mov	r3, r2
+	br	5f
+2:	add	r0, r2			/ концы
+	add	r1, r3
+	cmp	r3, r2
+	blos	3f
+	mov	r3, r2
+3:	cmp	r1, r0
+	bhis	4f
+	mov	r1, r0
+4:	sub	r0, r2
+5:	mov	(sp)+, r3
+6:	asl	r0
+	mov	r0, son
+	clr	sen
+	tst	r2
+	beq	7f
+	asl	r2
+	neg	r2
+	add	$cp24e, r2
+	mov	r2, sen
+7:	rts	pc
+
+/ r5 строк (r4, r3 — источник и приёмник, шаг rstep): слова son.. (вход sen); salt — через
+/ строку, начиная с пропуска
+srun:	tst	r5
+	beq	9f
+	clr	sph
+1:	tst	salt
+	beq	2f
+	com	sph
+	bmi	3f
+2:	mov	sen, r2
+	beq	3f
+	mov	son, r0
+	mov	r4, r1
+	add	r0, r1
+	add	r3, r0
+	jsr	pc, (r2)
+3:	add	rstep, r4
+	add	rstep, r3
+	tst	rstep
+	bmi	5f
+	tst	r4
+	bpl	4f
+	sub	$040000, r4
+4:	tst	r3
+	bpl	6f
+	sub	$040000, r3
+	br	6f
+5:	cmp	r4, $040000
+	bhis	51f
+	add	$040000, r4
+51:	cmp	r3, $040000
+	bhis	6f
+	add	$040000, r3
+6:	sob	r5, 1b
+9:	rts	pc
+
+/ r0 — строка состояния 0..39 -> r0 — первое непустое слово, r1 — их число (0 — пустая)
+spn:	cmp	r0, $030
+	blo	1f
+	mov	$3, r0
+	br	2f
+1:	asr	r0
+	asr	r0
+	asr	r0
+2:	clr	r1
+	bisb	_st_n(r0), r1
+	movb	_st_lo(r0), r0
+	bic	$0177400, r0
+	rts	pc
+
+/ r0 — строка развёртки после рулона, ушедшая из поля или строки состояния: была строкой
+/ r0 + dy — строка поля (вся нулями), строки состояния (её непустые слова) или пустая. Портит r0..r3
+vac:	mov	r0, r3
+	add	rdy, r0
+	cmp	r0, $0300
+	ble	2f
+	sub	$0303, r0
+	cmp	r0, $047
+	bhi	9f
+	jsr	pc, spn
+	tst	r1
+	beq	9f
+	br	3f
+2:	clr	r0
+	mov	$030, r1
+3:	mov	r0, r2
+	mov	r3, r0
+	add	$YOFF, r0
+	add	rr1, r0
+	jsr	pc, lad
+	asl	r2
+	add	r2, r0
+	asl	r1
+	neg	r1
+	add	$cl24e, r1
+	jsr	pc, (r1)
+9:	rts	pc
+
+/ строки глифа r2..r2+r3-1 (видимые) строки поля r5 заново: глифы, клетки со спрайтами — cslow
+rowpart:
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mov	r2, l0
+	mov	r3, nl
+	mov	r5, r0
+	asl	r0
+	asl	r0
+	asl	r0
+	add	$010, r0
+	sub	dv, r0
+	mov	r0, sl0
+	jsr	pc, rowln
+	mov	r5, r4			/ want + 48i
+	asl	r4
+	asl	r4
+	asl	r4
+	asl	r4
+	mov	r4, r0
+	asl	r4
+	add	r0, r4
+	add	_wantp, r4
+	mov	r4, wrow
+	mov	l0, r2
+	swab	r2
+	add	$CSBKC, r2		/ плоскость строки глифа
+	mov	rbase, r1
+	mov	nl, r5
+1:	mov	wrow, r4
+	mov	$030, r3
+2:	.rept	2
+	movb	(r4)+, r0
+	add	r2, r0
+	movb	(r0), (r1)+
+	.endr
+	sob	r3, 2b
+	add	$0400, r2
+	add	$020, r1
+	bpl	3f
+	sub	$040000, r1
+3:	sob	r5, 1b
+	mov	(sp), r5
+	movb	_rspr(r5), rmask
+	beq	9f
+	movb	_rjlo(r5), rjl
+	movb	_rjhi(r5), rjh
+	clr	r3
+	bisb	rjl, r3
+4:	mov	wrow, r0
+	add	r3, r0
+	movb	(r0), r0
+	mov	rbase, r1
+	add	r3, r1
+	jsr	pc, cslow
+	inc	r3
+	cmpb	r3, rjh
+	blos	4b
+9:	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
 
 / void mask_shift(uint8_t *m, int16_t dx): 24 строки по 48 разрядов (6 байт) сдвинуть на dx
 / клеток: dx > 0 — к меньшим номерам; освободившиеся — нули
@@ -634,6 +945,19 @@ _amask_rect:
 
 / void anim_dirty(void): клетки amask, у символов которых сменился глиф (gdb), -> dirty, drow.
 / Просматриваются только строки, где есть эти символы (crows)
+/ разряд amask: символ want k(r2) с изменённым глифом (gdb) -> разряд m в r4
+.macro	abit	k, m
+	asr	r1
+	bcc	1f
+	movb	\k(r2), r0
+	bic	$0177600, r0
+	movb	CK(r0), r5
+	bitb	CB(r0), _gdb(r5)
+	beq	1f
+	bis	$\m, r4
+1:
+.endm
+
 _anim_dirty:
 	mov	r2, -(sp)
 	mov	r3, -(sp)
@@ -664,50 +988,57 @@ _anim_dirty:
 	clr	ai
 	mov	_wantp, awr
 	mov	$_amask, r3
-10:	mov	rset, r0
-	bis	rset+2, r0
-	beq	9f
-	clc
-	ror	rset+2
-	ror	rset
-	bcc	15f
-	mov	awr, r2
-	mov	$6, kcnt
-11:	clr	r1
-	bisb	(r3)+, r1
-	beq	17f
-	mov	r2, -(sp)
-	mov	$1, r4
-12:	asr	r1
-	bcc	13f
-	movb	(r2), r0
-	bic	$0177600, r0
-	movb	CK(r0), r5
-	bitb	CB(r0), _gdb(r5)
-	beq	13f
-	mov	r3, r5
-	add	doff, r5
-	bisb	r4, -1(r5)
-	mov	ai, r5
-	movb	$1, _drow(r5)
-13:	inc	r2
-	asl	r4
-	tst	r1
-	bne	12b
-	mov	(sp)+, r2
-17:	add	$010, r2
-	dec	kcnt
-	bne	11b
-	br	16f
-15:	add	$6, r3
-16:	add	$060, awr
-	inc	ai
-	br	10b
+	br	10f
 9:	mov	(sp)+, r5
 	mov	(sp)+, r4
 	mov	(sp)+, r3
 	mov	(sp)+, r2
 	rts	pc
+15:	add	$6, r3
+16:	add	$060, awr
+	inc	ai
+10:	mov	rset, r0
+	bis	rset+2, r0
+	beq	9b
+	clc
+	ror	rset+2
+	ror	rset
+	bcc	15b
+	mov	awr, r2
+	mov	$6, kcnt
+	clr	ahit
+11:	clr	r1
+	bisb	(r3)+, r1
+	beq	17f
+	clr	r4			/ клетки байта с изменённым глифом
+	abit	0, 1
+	abit	1, 2
+	abit	2, 4
+	abit	3, 010
+	tst	r1
+	beq	18f
+	abit	4, 020
+	abit	5, 040
+	abit	6, 0100
+	abit	7, 0200
+18:	tst	r4
+	beq	17f
+	mov	r3, r5
+	add	doff, r5
+	bisb	r4, -1(r5)
+	inc	ahit
+17:	add	$010, r2
+	dec	kcnt
+	beq	19f
+	jmp	11b
+19:	tst	ahit
+	beq	20f
+	mov	ai, r5
+	movb	$1, _drow(r5)
+20:	jmp	16b
+
+	.data
+srlen:	.byte	010, 010, 010, 020	/ строк в строках текста состояния
 
 	.bss
 ai1:	.=.+2
@@ -717,9 +1048,20 @@ doff:	.=.+2
 ai:	.=.+2
 awr:	.=.+2
 kcnt:	.=.+2
+ahit:	.=.+2
 ari8:	.=.+2
 arib:	.=.+2
 rset:	.=.+4
+rdy:	.=.+2
+rr0:	.=.+2
+rr1:	.=.+2
+rstep:	.=.+2
+srw:	.=.+2
+salt:	.=.+2
+sph:	.=.+2
+son:	.=.+2
+sen:	.=.+2
+rsb:	.=.+2
 dv:	.=.+2
 fj0:	.=.+2
 fn:	.=.+2

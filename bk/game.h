@@ -22,6 +22,7 @@ void clear_player(void);         /* $1297 */
 void ghost_off(void);            /* $12A8 */
 void respawn_tick(void);         /* $12BC */
 void checkpoint(void);           /* $12FD */
+void lift2_draw(uint8_t row);     /* $3204 */
 void pickup(void);               /* $1395 */
 void lift_update(void);          /* $14AB */
 void move_joy(void);             /* $15CA */

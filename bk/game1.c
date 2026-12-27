@@ -219,6 +219,7 @@ void script_update(void)
 }
 
 /* $098F: строка состояния (счётчики, воздух, очки, жизни) */
+#ifdef HOST   /* на БК — hiasm.s (с выходом, если ничего не сменилось) */
 void status_update(void)
 {
     uint8_t x, y, a;
@@ -296,6 +297,7 @@ void status_update(void)
         if (--x & 0x80) return;
     }
 }
+#endif
 
 /* $0A5F: символы $2F/$30 */
 void anim_2f30(void)

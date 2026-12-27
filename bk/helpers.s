@@ -1,14 +1,14 @@
 / Вспомогательные подпрограммы ядра (соглашение gcc: аргументы на стеке, r0/r1 — свободны)
 
 / void smk_set(uint16_t code): режим и страница СМК-512 (строб, код, снятие строба — только MOV)
-	.globl _smk_set
+	.globl _smk_set, smk_end
 	.text
 _smk_set:
 	mov	2(sp), r0
 	mov	$6, @$0177130
 	mov	r0, @$0177130
 	mov	$0, @$0177130
-	rts	pc
+smk_end:	rts	pc			/ до smk_end кадровое прерывание не трогает страницы (kasm.s)
 
 / int __mulhi3(int a, int b): младшее слово произведения сдвигами-сложениями
 	.globl ___mulhi3

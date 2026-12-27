@@ -8,9 +8,11 @@
  * окне PSW = 0 раз в кадр. АР2 + стрелка — прыжок в сторону стрелки.
  */
 #include "plat.h"
+#include "tools.h"
 
 constexpr uint8_t JUMP_FRAMES = 8;
 
+uint16_t psw_run = 0340;  /* PSW игры: БК-0011М — 0 (кадровое прерывание), БК-0010 — 0340 */
 static uint8_t kdir;      /* направление от стрелок: биты PORTA (1 — нажато) */
 static uint8_t kjump;     /* кадров кнопки прыжка */
 
@@ -76,6 +78,7 @@ volatile uint8_t kgot;
 void kint060(void);
 void kint274(void);
 void kintrti(void);
+void vsync(void);   /* kasm.s */
 asm("	.text\n"
     "_kint060:\n"
     "	movb	@$0177662, _kcode\n"
@@ -95,19 +98,24 @@ void input_init(void)
     *(volatile uint16_t *)062 = 0340;
     *(volatile uint16_t *)0274 = (uint16_t)kint274;
     *(volatile uint16_t *)0276 = 0340;
-    *(volatile uint16_t *)0100 = (uint16_t)kintrti;   /* 50 Гц БК-0011М и внешнее — мимо */
+    *(volatile uint16_t *)0100 = (uint16_t)vsync;     /* кадровое БК-0011М (kasm.s) */
     *(volatile uint16_t *)0102 = 0340;
     *(volatile uint16_t *)0270 = (uint16_t)kintrti;
     *(volatile uint16_t *)0272 = 0340;
     (void)*(volatile uint8_t *)0177662;
     *(volatile uint16_t *)0177660 = 0;
+    if (is_bk11)    /* кадровое прерывание — всегда, с ним и клавиатура */
+    {
+        psw_run = 0;
+        asm volatile ("mtps $0" ::: "memory");
+    }
 }
 
 void input_frame(void)
 {
     static uint8_t jbtn;      /* вторая кнопка джойстика в прошлом кадре */
     uint8_t fresh = 0;
-    asm volatile ("mtps $0\n\tnop\n\tnop\n\tmtps $0340" ::: "memory");
+    asm volatile ("mtps $0\n\tnop\n\tnop\n\tmtps _psw_run" ::: "memory");
     if (kgot)
     {
         kgot = 0;

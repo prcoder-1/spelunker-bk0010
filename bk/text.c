@@ -1,13 +1,15 @@
 #include "text.h"
 
-extern uint16_t roll;   /* screen.c */
+extern uint16_t roll, sroll;    /* screen.c */
+extern volatile uint8_t rpend;
 
 void glyph_asm(volatile uint8_t *p, uint16_t c, uint16_t notmask); // glyph.s
 
 void vram_clear()
 {
+    rpend = 0;      /* отложенный рулон — к старому экрану */
     *(volatile uint16_t *)0177664 = 01330;
-    roll = 0;
+    roll = sroll = 0;
     for (volatile uint16_t *q = (volatile uint16_t *)MEM_VIDEO; q < (volatile uint16_t *)0100000; ++q) *q = 0;
 }
 

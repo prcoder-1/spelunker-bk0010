@@ -1,7 +1,7 @@
 / Сдвиг и перенос строк экрана (оверлей TI). Файл линкуется последним: код лежит выше 0140000
 / (проверяет Makefile) и работает и в режиме СМК ОЗУ11, где сегменты 2-3 страницы уходят,
 / а в 0100000-0137777 видно окно 2 БК-0011М — вторая экранная страница (W2 от окна 040000).
-	.globl	_hshift, _lcopy, _lclear, _scr_prep, _roll, _cur_code, _tiscr_beg
+	.globl	_hshift, cp24e, cl24e, _scr_prep, _roll, _cur_code, _tiscr_beg
 
 VRAM = 040000
 YOFF = 2
@@ -129,15 +129,12 @@ std10:	mov	_cur_code, r0
 	mov	$0, @$0177130
 	rts	pc
 
-/ void lcopy(uint16_t dst, uint16_t src): 24 слова (ширина поля)
-_lcopy:
-	mov	2(sp), r0
-	mov	4(sp), r1
-	mov	(r1)+, (r0)+
+/ строка поля: cp24e - 2n — n слов из (r1)+ в (r0)+
+cp24:	mov	(r1)+, (r0)+
 blkf:	.rept	027
 	mov	(r1)+, (r0)+
 	.endr
-	rts	pc
+cp24e:	rts	pc			/ cp24e - 2n: n слов из (r1)+ в (r0)+
 blkb:	.rept	027
 	mov	-(r1), -(r0)
 	.endr
@@ -151,13 +148,11 @@ blkbb:	.rept	057
 	.endr
 	rts	pc
 
-/ void lclear(uint16_t a): 24 слова нулями
-_lclear:
-	mov	2(sp), r0
+/ cl24e - 2n: n слов (r0)+ нулями
 	.rept	030
 	clr	(r0)+
 	.endr
-	rts	pc
+cl24e:	rts	pc			/ cl24e - 2n: n слов (r0)+ нулями
 
 	.bss
 hsrc:	.=.+2

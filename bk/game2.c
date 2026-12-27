@@ -572,6 +572,7 @@ void jump_start(void)
     JUMP_LOCK = x;
 }
 
+#ifdef HOST   /* на БК — hiasm.s */
 /* $1B16: символы, сквозь которые можно пройти (результат 0) */
 static uint8_t solid_filter(uint8_t a)
 {
@@ -647,3 +648,4 @@ uint8_t probe(uint8_t a, uint8_t y)
     if (v == 2) v = 0;
     return v;
 }
+#endif

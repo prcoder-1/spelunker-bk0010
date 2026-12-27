@@ -756,7 +756,7 @@ void victory_update(void)
 
 /* ------------------------------------------------------- лифт уровня 1 */
 /* $3204: кабина лифта в строках row..row+6, столбцы $19-$1B */
-static void lift2_draw(uint8_t row)
+void lift2_draw(uint8_t row)
 {
     LIFT2_ROW = row;
     uint8_t x = 0;
@@ -770,6 +770,7 @@ static void lift2_draw(uint8_t row)
 }
 
 /* $3152: лифт уровня 1 (оверлей 0) — вверх/вниз, стоя на символах $43/$44 */
+#ifdef HOST   /* на БК — hiasm.s (глифы — только при смене фазы) */
 void lift2_update(void)
 {
     if (map_rd(0x4000) || TELE_T) return;
@@ -819,6 +820,7 @@ void lift2_update(void)
         d[k + 0x50] = T(0x328B)[x];
     }
 }
+#endif
 
 /* $32AF: вспышка фона при взрыве */
 void flash_update(void)

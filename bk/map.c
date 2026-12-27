@@ -8,6 +8,7 @@ uint8_t cs[0x400] __attribute__((aligned(2)));
 uint8_t coll[16] __attribute__((aligned(2)));
 uint8_t hposp[4], hposm[4], colpm[4], vscrol, pokey[9], porta, trig0;
 uint8_t restart;
+uint8_t cs_gen;
 
 /* map_rd, map_wr — kasm.s, img_ptr — hiasm.s */
 uint8_t map4000;
@@ -51,6 +52,7 @@ void wr(uint16_t a, uint8_t v)
     {
         cs[a - 0x3C00] = v;
         cs_touch((uint8_t)((a - 0x3C00) >> 3), 1);
+        ++cs_gen;
     }
     else if (a < 0x100) zp[a] = v;
     else M(a) = v;
@@ -87,6 +89,7 @@ static void page_copy(uint8_t src, uint8_t dst, uint16_t off, uint16_t n)
 /* HS_LoadOverlay: исходная карта оверлея n — в рабочие страницы, исходный набор символов */
 void load_overlay(uint8_t n)
 {
+    asm volatile ("mtps $0340" ::: "memory");
     uint8_t a = PG_O0A, b = PG_O0B;
     if (n)
     {
@@ -100,6 +103,8 @@ void load_overlay(uint8_t n)
     uint16_t *d = (uint16_t *)cs;
     for (uint16_t i = 512; i; --i) *d++ = *s++;
     smk_sw(cur_code);
+    asm volatile ("mtps _psw_run" ::: "memory");
+    ++cs_gen;
     map4000 = (map_rd)(0x4000);
     for (uint8_t i = 0; i < 9; ++i) pokey[i] = 0;
     render_invalidate();
