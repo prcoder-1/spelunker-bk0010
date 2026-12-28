@@ -2,7 +2,7 @@
 """a.out (pdp11) -> .BIN БК: заголовок (адрес, длина) + text + data; bss не пишется.
 mkbin.py --check file.out START LIMIT — проверить, что образ с bss кончается не дальше LIMIT;
 mkbin.py --above file.out SYMBOL ADDR — что символ не ниже ADDR."""
-import struct, sys
+import os, struct, sys
 if sys.argv[1] == '--check':
     # mkbin.py --check file.out START LIMIT: образ с bss от START кончается не дальше LIMIT
     d = open(sys.argv[2], 'rb').read()
@@ -22,17 +22,20 @@ if sys.argv[1] == '--above':
         sys.exit('ПРЕДЕЛ: %s в %s с %s < %06o' % (sys.argv[3], sys.argv[2], '%06o' % a[0] if a else '?', lim))
     sys.exit(0)
 if sys.argv[1] == '--split':
-    # mkbin.py --split file.out PREFIX ADDR LIMIT: PREFIX1, PREFIX2 ... по LIMIT байт
+    # mkbin.py --split file.out PREFIX ADDR LIMIT: PREFIX1, PREFIX2 ... по LIMIT байт;
+    # у PREFIX с расширением номер — перед ним: X.OVL -> X1.OVL, X2.OVL
     d = open(sys.argv[2], 'rb').read()
     t, dd = struct.unpack('<2H', d[2:6])
     body = d[16:16 + t + dd]
     addr, lim = int(sys.argv[4], 0), int(sys.argv[5], 0)
+    stem, ext = os.path.splitext(sys.argv[3])
     k = 0
     while k * lim < len(body) or k < 2:
         part = body[k * lim:(k + 1) * lim] or bytes(2)
         a = addr + k * lim
-        open('%s%d' % (sys.argv[3], k + 1), 'wb').write(struct.pack('<HH', a, len(part)) + part)
-        print('%s%d: %06o..%06o (%d байт)' % (sys.argv[3], k + 1, a, a + len(part), len(part)))
+        name = '%s%d%s' % (stem, k + 1, ext)
+        open(name, 'wb').write(struct.pack('<HH', a, len(part)) + part)
+        print('%s: %06o..%06o (%d байт)' % (name, a, a + len(part), len(part)))
         k += 1
     sys.exit(0)
 src, dst = sys.argv[1], sys.argv[2]

@@ -4,7 +4,7 @@
 TARGET?=smk
 # не длиннее 8 знаков — имя файла на дискете ANDOS
 PROJECT=SPELUNK
-VERSION=0.1
+VERSION=0.5
 BUILD_DATE=$(shell date +%d.%m.%Y)
 
 OUT=bin/$(TARGET)
@@ -34,7 +34,7 @@ KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sou
 HI_SRC=hihdr.s hiasm.s hidisp.s game1.c game2.c game3.c gen/imgb.s gen/sndt.s gen/animt.s
 TI_SRC=tihdr.s tiasm.s tispr.s pfhit.s ti.c coll.c tiscr.s
 PIC_SRC=pichdr.s pic.c picsnd.s gen/ttab.c
-ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/GAMEPIC $(IMG)
+ALL=$(BIN) $(OUT)/LOGIC1.OVL $(OUT)/RENDER1.OVL $(OUT)/INTRO.OVL $(IMG)
 else ifeq ($(TARGET),bk10)
 ALL=$(BIN) $(IMG)
 else
@@ -95,27 +95,27 @@ $(B)/TI.out: $(TI_OBJ) ti.ld $(B)/kernel.out
 	$(LD) -T ti.ld -R $(B)/kernel.out -Map $(B)/TI.map -o $@ $(TI_OBJ) $(LIBGCC)
 	@python3 tools/mkbin.py --check $@ 0o120000 0o160000
 
-$(OUT)/GAMETI1: $(B)/TI.out | $(OUT)
-	python3 tools/mkbin.py --split $< $(OUT)/GAMETI 0o120000 12288
+$(OUT)/RENDER1.OVL: $(B)/TI.out | $(OUT)
+	python3 tools/mkbin.py --split $< $(OUT)/RENDER.OVL 0o120000 12288
 
 # заставка и правила — за картинкой заставки (TITLE до 0134450); bss нет
 $(B)/PIC.out: $(PIC_OBJ) pic.ld $(B)/kernel.out
 	$(LD) -T pic.ld -R $(B)/kernel.out -Map $(B)/PIC.map -o $@ $(PIC_OBJ) $(LIBGCC)
 	@python3 tools/mkbin.py --check $@ 0o140000 0o160000
 
-$(OUT)/GAMEPIC: $(B)/PIC.out | $(OUT)
+$(OUT)/INTRO.OVL: $(B)/PIC.out | $(OUT)
 	python3 tools/mkbin.py $< $@ 0o140000
 
 $(BIN): $(B)/kernel.out | $(OUT)
 	python3 tools/mkbin.py $< $@
 
-# всегда два файла по ≤ 12 КБ (буфер загрузки в видеопамяти): GAMEHI1, GAMEHI2
-$(OUT)/GAMEHI1: $(B)/HI.out | $(OUT)
-	python3 tools/mkbin.py --split $< $(OUT)/GAMEHI 0o120000 12288
+# всегда два файла по ≤ 12 КБ (буфер загрузки в видеопамяти): LOGIC1.OVL, LOGIC2.OVL
+$(OUT)/LOGIC1.OVL: $(B)/HI.out | $(OUT)
+	python3 tools/mkbin.py --split $< $(OUT)/LOGIC.OVL 0o120000 12288
 
 # «+» — автостарт с дискеты
-$(IMG): ANDOS.IMG tools/mkandos.py $(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/GAMEPIC $(DATA)
-	python3 tools/mkandos.py ANDOS.IMG $@ +$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMEHI2 $(OUT)/GAMETI1 $(OUT)/GAMETI2 $(OUT)/GAMEPIC $(DATA)
+$(IMG): ANDOS.IMG tools/mkandos.py $(BIN) $(OUT)/LOGIC1.OVL $(OUT)/RENDER1.OVL $(OUT)/INTRO.OVL $(DATA)
+	python3 tools/mkandos.py ANDOS.IMG $@ +$(BIN) $(OUT)/LOGIC1.OVL $(OUT)/LOGIC2.OVL $(OUT)/RENDER1.OVL $(OUT)/RENDER2.OVL $(OUT)/INTRO.OVL $(DATA)
 
 # запуск образа дискеты на Gryphon-MPI (СМК)
 GMPI_API_URL=http://10.0.0.55/api
