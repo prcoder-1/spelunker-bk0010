@@ -10,7 +10,7 @@ extern uint8_t *wantp;        /**< символы видимой части ка
 extern const uint8_t statfont[512]; /**< StatusFont $073F (gen/tabs.c) */
 
 /** @brief Логика записала в карту: обновить видимую клетку */
-void render_mapwr(uint16_t a, uint8_t v);
+void render_mapwr(uint16_t a, uint8_t v);   /* hiasm.s; map_wr ядра — через rhook */
 /** @brief Перерисовать всё в следующем кадре (после смены карты, экрана) */
 void render_invalidate(void);
 /** @brief Кадр: столкновения, игровое поле, спрайты, строка состояния (TI); draw = 0 — без вывода */

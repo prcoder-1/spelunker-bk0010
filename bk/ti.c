@@ -31,7 +31,7 @@ static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
 #define CS_BK ((uint16_t *)0170000)
 #define PPM ((uint8_t *)0174000)
 #define PPC ((uint8_t *)0174400)
-#define CONV ((uint8_t (*)[256])0175000)   /* байт глифа -> байт БК (обычный, с PF3) */
+#define CONV ((uint8_t (*)[256])0175000)   /* байт глифа -> байт БК (обычный, с PF3); сдвинуты на 128 */
 #define CK ((uint8_t *)0176000)   /* pf_hit: символ -> байт csd_coll */
 #define CB ((uint8_t *)0176200)   /* ... и его разряд */
 #define ISA ((uint8_t *)0176400)  /* (int8)символ + 0200 -> анимированный (tiasm.s) */
@@ -45,7 +45,6 @@ static uint16_t plms[24];       /* lms, к которым приведены dir
 static int16_t acc_dx;          /* сдвиг окна после вывода: столбцы, строки (acc_ok — известен) */
 static int8_t acc_k;
 static uint8_t acc_ok;
-uint16_t cs_drawn[512];         /* набор символов, каким он переведён в cs_bk */
 extern uint8_t nab[16];         /* не анимированные символы (бит на символ; gen/colltab.c) */
 uint8_t gdb[16] __attribute__((aligned(2)));    /* символы со сменившимся глифом (glyph_diff) */
 extern uint8_t exp4[16];        /* 4 точки спрайта (старший — левая) -> маска БК (gen/colltab.c) */
@@ -73,7 +72,7 @@ struct sd
     uint16_t pad;
 };
 struct sd sdt[NSPR];
-uint8_t rspr[24], rjlo[24], rjhi[24];   /* спрайты, задевающие строку поля, и их столбцы */
+uint8_t rspr[24] __attribute__((aligned(2))), rjlo[24] __attribute__((aligned(2))), rjhi[24] __attribute__((aligned(2)));   /* спрайты, задевающие строку поля, и их столбцы */
 uint8_t mdat[3][12];             /* ракеты M1..M3: (PMM << сдвиг) & $C0 по строкам y0..y1 */
 
 void draw_full(uint8_t v, uint8_t j0, uint8_t n);  /* tiasm.s: столбцы j0..j0+n-1 */
@@ -86,11 +85,10 @@ void amask_rect(uint8_t i0, uint8_t i1, uint8_t j0, uint8_t j1);
 void anim_dirty(void);
 
 /* строка состояния: 3 строки ANTIC 4 с D08E7, строка ANTIC 7 с D0977 */
-static uint8_t st_have[144 + 24];
+extern uint8_t st_have[144 + 24];  /* в ядре (screen.c): в окне TI нет места */
 
 /* таблицами: сумму сдвигов gcc сворачивает в __mulhi3 */
 static const uint16_t row48[24] = { 0, 48, 96, 144, 192, 240, 288, 336, 384, 432, 480, 528, 576, 624, 672, 720, 768, 816, 864, 912, 960, 1008, 1056, 1104 };
-static const uint8_t row6[24] = { 0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 138 };
 static inline uint16_t mul48(uint8_t i) { return row48[i]; }
 
 extern uint8_t __hi_bss_start[], __hi_bss_end[];
@@ -98,7 +96,7 @@ extern uint8_t __hi_bss_start[], __hi_bss_end[];
 void ti_init(void)
 {
     for (uint8_t *p = __hi_bss_start; p < __hi_bss_end; ++p) *p = 0;
-    for (uint16_t *p = CS_BK; p < CS_BK + 1024; ++p) *p = 0;   /* как cs_drawn: нули */
+    for (uint16_t *p = CS_BK; p < CS_BK + 1024; ++p) *p = 0;   /* глифы из нулей — уже переведены */
     coll_init();
 }
 
@@ -116,7 +114,7 @@ static void find_anim(void)
 }
 
 /* ------------------------------------------------------------------ спрайты */
-void spr_all(uint8_t v);        /* tispr.s: sp[], sdt, rspr/rjlo/rjhi, mdat */
+void spr_all(uint8_t v, uint8_t nosum);   /* tispr.s: sp[], sdt, rspr/rjlo/rjhi, mdat; nosum — без контроля данных */
 void mark_spr(const struct spr *p, uint8_t v, int16_t dy, int16_t dx);
 void mark_span(uint8_t i, uint8_t j0, uint8_t j1);
 
@@ -170,9 +168,9 @@ static void draw_status(void)
             if (!full && h[col] == c) continue;
             h[col] = c;
             const uint8_t *g = statfont + ((c & 0x3F) << 3);
-            const uint8_t *cv = CONV[c >> 7];
+            const uint8_t *cv = CONV[c >> 7] + 128;
             volatile uint8_t *p = base + col;
-            for (uint8_t l = 0; l < 8; ++l, p = nextl(p)) *p = cv[g[l]];
+            for (uint8_t l = 0; l < 8; ++l, p = nextl(p)) *p = cv[(int8_t)g[l]];
         }
         OPAQUE(t);
         st_n[row] = 0;
@@ -248,80 +246,11 @@ static int16_t lms_shift(const uint16_t *o, int8_t *pk)
 }
 
 /* строки битовой карты (6 байт) и их признаков: новая строка i — старая i + k, новые — нули */
-static void rows_move(uint8_t *m, uint8_t *r, int8_t k)
-{
-    if (k > 0)
-    {
-        uint8_t n = (uint8_t)(24 - k);
-        uint16_t *d = (uint16_t *)m, *s = (uint16_t *)(m + row6[(uint8_t)k]);
-        const uint8_t *rs = r + k;
-        for (uint8_t i = 0; i < n; ++i, d += 3, s += 3)
-        {
-            d[0] = s[0];
-            d[1] = s[1];
-            d[2] = s[2];
-            r[i] = rs[i];
-        }
-        for (uint8_t i = n; i < 24; ++i, d += 3)
-        {
-            d[0] = 0;
-            d[1] = 0;
-            d[2] = 0;
-            r[i] = 0;
-        }
-    }
-    else
-    {
-        uint8_t n = (uint8_t)-k;
-        uint16_t *d = (uint16_t *)(m + 144), *s = (uint16_t *)(m + 144 - row6[n]);
-        const uint8_t *rs = r - n;
-        for (uint8_t i = 23; i >= n; --i)
-        {
-            d -= 3;
-            s -= 3;
-            d[0] = s[0];
-            d[1] = s[1];
-            d[2] = s[2];
-            r[i] = rs[i];
-        }
-        d = (uint16_t *)m;
-        for (uint8_t i = 0; i < n; ++i, d += 3)
-        {
-            d[0] = 0;
-            d[1] = 0;
-            d[2] = 0;
-            r[i] = 0;
-        }
-    }
-}
-
-/* crows: новая строка i — старая i + k */
-static void crows_move(int8_t k)
-{
-    uint16_t *p = (uint16_t *)crows;
-    for (uint8_t c = 128; c; --c, p += 2)
-    {
-        uint16_t lo = p[0], hi = p[1];      /* строки 0..15, 16..23 */
-        if (!(lo | hi)) continue;
-        if (k > 0)
-            for (int8_t n = k; n; --n)
-            {
-                lo >>= 1;
-                if (hi & 1) lo |= 0x8000;
-                hi >>= 1;
-            }
-        else
-            for (int8_t n = k; n; ++n)
-            {
-                hi <<= 1;
-                if (lo & 0x8000) hi |= 1;
-                hi &= 0xFF;
-                lo <<= 1;
-            }
-        p[0] = lo;
-        p[1] = hi;
-    }
-}
+void rows_move(uint8_t *m, uint8_t *r, int8_t k);   /* screen.c (ядро): раз на строку прокрутки */
+void crows_move(int8_t k);
+void acol_move(uint16_t *a, int8_t k);
+extern uint8_t asnap[144], acnt[24];    /* tiasm.s anim_dirty: столбцы анимированных клеток строк */
+extern uint16_t acol[120];
 
 /* fetch сдвинул окно карты: dirty и amask — к новым строкам want (light — переход после первого
    вывода: dirty пуст, amask заново после него) */
@@ -350,6 +279,8 @@ static void track_move(uint8_t light)
     {
         rows_move(dirty, drow, k);
         rows_move(amask, arow, k);
+        rows_move(asnap, acnt, k);  /* построенные списки anim_dirty — вместе со строками */
+        acol_move(acol, k);
         crows_move(k);
         if (k > 0) amask_rect((uint8_t)(24 - k), 23, 0, 47);
         else amask_rect(0, (uint8_t)(-k - 1), 0, 47);
@@ -392,6 +323,8 @@ static void scr_swap(void)
 }
 
 /* сдвиг на dx столбцов: открывшиеся столбцы */
+static uint8_t nosum;               /* в sp_old нет контроля данных (spr_all при рулоне) */
+
 static void mark_cols(int16_t dx)
 {
     uint8_t j0 = 0, j1;
@@ -479,7 +412,7 @@ void ti_frame(uint8_t draw)
     }
     hid_ok = 0;                     /* вывод с отметками — только в одной странице */
 
-    spr_all(v);
+    spr_all(v, mode);               /* при рулоне спрайты отмечаются все — контроль не нужен */
 
     if (rflags & RF_ANIM)
     {
@@ -525,7 +458,7 @@ void ti_frame(uint8_t draw)
             for (uint8_t n = 0; n < NSPR; ++n)
             {
                 struct spr *p = &sp[n], *o = &sp_old[n];
-                if (!mode && p->sum == o->sum && p->y0 == o->y0 && p->y1 == o->y1 && p->h == o->h) continue;
+                if (!mode && !nosum && p->sum == o->sum && p->y0 == o->y0 && p->y1 == o->y1 && p->h == o->h) continue;
                 mark_spr(o, v, dy, dx);
                 mark_spr(p, v, 0, 0);
             }
@@ -540,6 +473,7 @@ void ti_frame(uint8_t draw)
     draw_dirty(v);
     if (to2) scr_show();
     for (uint8_t n = 0; n < NSPR; ++n) sp_old[n] = sp[n];
+    nosum = mode;
     if (scr) tr_on = 1;             /* строка состояния — после перехода (в другой странице — копия) */
     else
     {

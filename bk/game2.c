@@ -41,6 +41,8 @@ void clear_player(void)
         PM1(y) = 0;
         ++y;
     }
+    ++pmgen[0];
+    ++pmgen[1];
 }
 
 /* $12A8: убрать призрака (P2) */
@@ -306,7 +308,7 @@ down:
     }
 chars:
     LIFT_PH = x;
-    cs_touch(1, 6);
+    cs_touchk(1, 6);
     uint8_t *d = CSP(0x3C08);
     for (uint8_t k = 0; k < 8; ++k, ++x)
     {

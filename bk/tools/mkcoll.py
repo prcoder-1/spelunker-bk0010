@@ -13,7 +13,8 @@ for g in range(256):
         if px == 2: t2[g] |= b
         if px in (1, 2): t12[g] |= b
         if px: tany[g] |= b
-        gflag[g] |= (0, 1, 2, 4)[px]
+        gflag[g] |= (0, 0x10, 0x20, 0x40)[px]
+        tany[g] |= (0, 0x10, 0x20, 0x40)[px]   # старшая тетрада tany — gflag (pf_hit смотрит только младшую)
 isanim = [0] * 128
 for i, c in enumerate(ANIM): isanim[c] = i + 1
 bsh = []
@@ -49,12 +50,14 @@ with open(sys.argv[1], 'w') as f:
     f.write('// Создано tools/mkcoll.py: таблицы coll.c (как coll_init на стенде)\n')
     assert len(ANIM) == 37
     f.write(arr('uint8_t t2[256]', t2) + arr('uint8_t t12[256]', t12) + arr('uint8_t tany[256]', tany))
-    f.write(arr('uint8_t gflag[256]', gflag) + arr('uint8_t isanim[128]', isanim))
+    # gflag (старшая тетрада tany) и isanim на БК отдельно не нужны (только стенду)
     f.write('uint8_t bsh[11][256] =\n{\n')
     for k in range(11):
         f.write('  {\n%s\n  },\n' % ',\n'.join('    ' + ', '.join('%d' % x for x in bsh[k][i:i + 16]) for i in range(0, 256, 16)))
     f.write('};\n')
     f.write(arr('uint8_t exp4[16]', exp4) + arr('uint8_t nab[16] __attribute__((aligned(2)))', nab))
-ti7 = bytes(ppm + ppc + conv[0] + conv[1] + ck + cb + isa)
+# PPM, PPC — со сдвигом на 128: pa (tiasm.s) берёт их с середины индексом со знаком
+rot = lambda t: t[128:] + t[:128]
+ti7 = bytes(rot(ppm) + rot(ppc) + rot(conv[0]) + rot(conv[1]) + ck + cb + isa)
 assert len(ti7) == 0o3000
 open(sys.argv[2], 'wb').write(struct.pack('<HH', 0o174000, len(ti7)) + ti7)   # заголовок .BIN: адрес, длина

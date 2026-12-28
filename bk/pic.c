@@ -5,6 +5,11 @@
 #include "text.h"
 #include "tools.h"
 #include "pic.h"
+#include "plat.h"
+#include "atari.h"
+
+void timer_start(void);   /* main.c */
+uint8_t frame_end(void);
 
 extern char hs_txt[];   /* main.c: рекорд */
 
@@ -87,4 +92,91 @@ void pic_rules(void)
     vram_clear();
     for (const struct line *l = rules; l < rules + sizeof rules / sizeof rules[0]; ++l)
         text_at(VADDR(l->y, l->x << 1), l->s, is_bk11 ? l->c : bk10[l->c]);
+}
+
+/* ---------------------------------------------------------------- музыка заставки $360F */
+extern const uint8_t title_tab[];   /* $3701-$392E (gen/ttab.c) */
+#define TT(a) (title_tab + ((a) - 0x3701))
+#define T_ENV  zp[0x89]             /* делитель спада громкости */
+#define T_DUR  (zp + 0x8A)          /* $8A-$8D: длительности нот голосов */
+#define T_DIV  zp[0x8E]             /* делитель темпа */
+#define T_AUDC (zp + 0x91)          /* $91-$94: AUDC голосов */
+static const uint8_t *t_ptr = title_tab;   /* $8F/$90; bss оверлея не обнуляется */
+
+static void mus_init(void)          /* $360F */
+{
+    t_ptr = TT(0x3753);
+    T_DIV = 1;
+    for (uint8_t x = 0; x < 4; ++x) T_DUR[x] = 1;
+    for (int8_t x = 8; x >= 0; --x)
+    {
+        pokey[x] = 0;
+        zp[0x91 + x] = 0;
+    }
+}
+
+/* $369B: событие мелодии; 0 — конец, мелодия начата заново (выход и из $3637) */
+static uint8_t mus_event(void)
+{
+    uint8_t x = t_ptr[0], a = t_ptr[1];
+    if (a == 0xFF)
+    {
+        mus_init();
+        return 0;
+    }
+    uint8_t y = (uint8_t)((a >> 6) << 1);   /* голос — разряды 7..6 */
+    pokey[y] = TT(0x3701)[x];
+    uint8_t c = TT(0x3743)[(a & 0x30) >> 4];
+    if (x < 0x17) c |= 0xC0;
+    else c |= 0xA0;
+    pokey[y + 1] = c;
+    y >>= 1;
+    T_AUDC[y] = c;
+    T_DUR[y] = TT(0x3747)[a & 15];
+    /* $36E7: (D3ADC[$4065] + 7) & $FE пишется в $3FD7+[$4065] — в набор символов или
+       карту; GameStart загружает их заново, поэтому здесь опущено */
+    t_ptr += 2;
+    return 1;
+}
+
+static void mus_frame(void)         /* $3637 */
+{
+    pokey[8] = 0;
+    if (--T_DIV == 0)
+    {
+        T_DIV = 4;
+        for (uint8_t i = 0; i < 4; ++i)
+            if (--T_DUR[i] == 0 && !mus_event()) return;
+    }
+    if ((int8_t)--T_ENV >= 0) return;
+    T_ENV = 4;
+    for (uint8_t y = 0; y < 4; ++y)
+    {
+        if (T_DUR[y] >= 9) continue;
+        uint8_t a = T_AUDC[y];
+        if ((a & 15) == 0) continue;
+        a = (uint8_t)((a & 0xF0) | ((a & 15) - 1));
+        pokey[(y << 1) + 1] = a;
+        T_AUDC[y] = a;
+    }
+}
+
+/* заставка, правила: до нового нажатия пробела или кнопки джойстика (мыши), с музыкой
+   (init — мелодия сначала) */
+void pic_wait(uint8_t init)
+{
+    if (init) mus_init();
+    uint8_t held = 1;               /* кнопка, нажатая на прошлом экране, — не старт */
+    KEY_NEW = 0;
+    timer_start();
+    for (;;)
+    {
+        frame_end();
+        mus_frame();
+        sound_out();
+        input_frame();
+        if (KEY_NEW && KEY == 0x21) break;      /* пробел, кнопка 2 */
+        if (trig0 || kdir) held = 0;            /* прыжок от стрелки — не кнопка 1 */
+        else if (!held) break;
+    }
 }

@@ -31,6 +31,7 @@ _spr_all:
 	mov	r3, -(sp)
 	mov	r4, -(sp)
 	mov	r5, -(sp)
+	movb	014(sp), snos
 	mov	$sprp, r5
 	mov	$_sp, sps
 1:	movb	@(r5)+, r0
@@ -74,6 +75,8 @@ _spr_all:
 	jsr	pc, sc1
 	beq	7f
 	jsr	pc, syset
+	tstb	snos
+	bne	7f
 10:	movb	(r2)+, r0		/ контроль: непустые строки y0..y1
 	bic	snm, r0
 	beq	11f
@@ -86,6 +89,8 @@ _spr_all:
 20:	jsr	pc, sc2
 	beq	7f
 	jsr	pc, syset
+	tstb	snos
+	bne	7f
 21:	movb	0400(r2), r0
 	bisb	(r2), r0
 	bic	$0177400, r0
@@ -140,13 +145,13 @@ _spr_all:
 	cmp	r5, $sprp+0124
 	bhis	9f
 	jmp	1b
-9:	mov	$_rspr, r0		/ rspr = 0, rjlo = $FF, rjhi = 0
+9:	mov	$_rspr, r0		/ rspr = 0, rjlo = $FF, rjhi = 0 — словами
 	mov	$_rjlo, r1
 	mov	$_rjhi, r2
-	mov	$030, r3
-91:	clrb	(r0)+
-	movb	$-1, (r1)+
-	clrb	(r2)+
+	mov	$014, r3
+91:	clr	(r0)+
+	mov	$-1, (r1)+
+	clr	(r2)+
 	sob	r3, 91b
 	mov	$sdtab, r5
 	mov	$_sdt, r4
@@ -471,3 +476,4 @@ sw:	.=.+2
 snm:	.=.+2
 sy0:	.=.+1
 sy1:	.=.+1
+snos:	.=.+2

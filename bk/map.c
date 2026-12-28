@@ -6,9 +6,13 @@ uint8_t zp[256] __attribute__((aligned(2)));
 uint8_t pm[0x500] __attribute__((aligned(2)));
 uint8_t cs[0x400] __attribute__((aligned(2)));
 uint8_t coll[16] __attribute__((aligned(2)));
-uint8_t hposp[4], hposm[4], colpm[4], vscrol, pokey[9], porta, trig0;
+uint8_t hposp[4], hposm[4], colpm[4], vscrol, porta, trig0;
+uint8_t pokey[9] __attribute__((aligned(2)));   /* sound_out сверяет словами */
 uint8_t restart;
 uint8_t cs_gen;
+uint8_t pmgen[2];  /* поколения данных P0, P1: растут при каждой записи (pm_copy, wr, стирание) */
+uint16_t pmkey[6]; /* pm_copy (hiasm.s): ключ последней записи в P0, P1 */
+uint8_t wgen;      /* растёт при каждой смене want (fetch, render_mapwr) */
 
 /* map_rd, map_wr — kasm.s, img_ptr — hiasm.s */
 uint8_t map4000;
@@ -44,7 +48,12 @@ void wr(uint16_t a, uint8_t v)
 {
     if (a >= 0x9B00)
     {
-        if (a < 0xA000) pm[a - 0x9B00] = v;
+        if (a < 0xA000)
+        {
+            pm[a - 0x9B00] = v;
+            ++pmgen[0];
+            ++pmgen[1];
+        }
     }
     else if (a >= 0x9A00) return;
     else if (a >= 0x4000) map_wr(a, v);

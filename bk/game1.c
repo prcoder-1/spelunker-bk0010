@@ -310,7 +310,7 @@ void anim_2f30(void)
     p = T(0x0AB2) + ((ANIM71 & 0xF0) >> 1);
     d = CSP(0x3D80);
     for (uint8_t y = 0; y < 8; ++y) d[y] = p[y];
-    cs_touch(0x2F, 2);
+    cs_touchk(0x2F, 2);
 }
 
 /* $0F6A: у края экрана — начать горизонтальную прокрутку на 41 столбец */
@@ -360,7 +360,7 @@ static void anim_0708(void)
     const uint8_t *p = T(0x104F) + zp[0x94];
     uint8_t *d = CSP(0x3C38);
     for (uint8_t y = 0; y < 16; ++y) d[y] = p[y];
-    cs_touch(7, 2);
+    cs_touchk(7, 2);
 }
 
 /* $106F: символ $66 (кадр 6 берётся из байтов кода $1199) */
@@ -372,7 +372,7 @@ static void anim_66(void)
     uint8_t *d = CSP(0x3F30);
     const uint8_t *s = img_ptr(a);
     for (uint8_t y = 0; y < 8; ++y) d[y] = s[y];
-    cs_touch(0x66, 1);
+    cs_touchk(0x66, 1);
     --zp[0x93];
 }
 
@@ -390,7 +390,7 @@ void anim_7b7c(void)
     if ((int8_t)--zp[0x92] < 0) zp[0x92] = 0x0F;
     const uint8_t *p = T(0x1001) + zp[0x92];
     uint8_t *d1 = CSP(0x3FD8), *d2 = CSP(0x3FE8);
-    cs_touch(0x7B, 4);
+    cs_touchk(0x7B, 4);
     uint8_t x = 0;
     for (int8_t y = 15; y >= 0; --y)
     {

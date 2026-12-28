@@ -105,6 +105,7 @@ extern uint8_t zp[256];
 
 /* ---------------------------------------------------------------- память */
 extern uint8_t pm[0x500];   /* P/M $9B00-$9FFF: ракеты, P0, P1, P2, P3 */
+extern uint8_t pmgen[2];    /* поколения данных P0, P1 (порт): кто пишет в них не через pm_copy — ++ */
 #define PMM(i) pm[0x000 + (uint8_t)(i)]
 #define PM0(i) pm[0x100 + (uint8_t)(i)]
 #define PM1(i) pm[0x200 + (uint8_t)(i)]
@@ -113,8 +114,32 @@ extern uint8_t pm[0x500];   /* P/M $9B00-$9FFF: ракеты, P0, P1, P2, P3 */
 extern uint8_t cs[0x400];   /* набор символов $3C00-$3FFF */
 #define CSP(a) (cs + ((a) - 0x3C00)) /* указатель на байт набора символов */
 /* отметить символы c0..c0+n-1 как изменённые (вывод и столкновения порта; не логика оригинала) */
-extern uint8_t csd_coll[16], csd_draw[16];
+extern uint8_t csd_coll[16] __attribute__((aligned(2))), csd_draw[16] __attribute__((aligned(2)));
 void cs_touch(uint8_t c0, uint8_t n);
+typedef uint16_t __attribute__((may_alias)) u16a;
+#ifdef HOST
+#define cs_touchk cs_touch   /* стенд следит за вызовами cs_touch */
+#else
+/* cs_touch с постоянными c0, n (c0 % 8 + n <= 16): маски считает компилятор */
+static inline __attribute__((always_inline)) void cs_touchk(uint8_t c0, uint8_t n)
+{
+    uint16_t m = (uint16_t)(((1u << n) - 1u) << (c0 & 7));
+    uint8_t k = (uint8_t)(c0 >> 3);
+    if ((k & 1) == 0)
+    {
+        *(u16a *)(csd_coll + k) |= m;
+        *(u16a *)(csd_draw + k) |= m;
+        return;
+    }
+    csd_coll[k] |= (uint8_t)m;
+    csd_draw[k] |= (uint8_t)m;
+    if (m >> 8)
+    {
+        csd_coll[k + 1] |= (uint8_t)(m >> 8);
+        csd_draw[k + 1] |= (uint8_t)(m >> 8);
+    }
+}
+#endif
 extern uint8_t cs_gen;        /* растёт при записи в cs не через CSP и при смене оверлея */
 extern const uint16_t rowtab[216]; /* $BC00: адреса строк карты (MakeRowTab) */
 extern const uint8_t charset0[1024];
@@ -128,6 +153,7 @@ extern uint8_t map4000;     /* копия байта карты $4000 (флаг 
 #define map_rd(a) ((__builtin_constant_p(a) && (a) == 0x4000) ? map4000 : (map_rd)(a))
 #endif
 void map_wr(uint16_t a, uint8_t v);
+void map_wr3(uint16_t a, uint8_t v0, uint8_t v1, uint8_t v2);   /* a..a+2 (не $4000, одна страница) */
 
 /* DL_Game: LMS строки i — DLG(1 + 3 * i) */
 #define DLG(i) (T(0x2A96)[i])

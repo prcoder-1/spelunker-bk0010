@@ -1,10 +1,11 @@
 / Чтение и запись карты (ядро): $4000-$7FFF — страница PG_MAPA, $8000-$99FF — PG_MAPB,
 / видна в окне 0120000. Страницу включают три MOV в 0177130 (строб, код, 0).
 	.include "gen/img.inc"
-	.globl	_map_rd, _map_wr, _fetch, _fshift, _dlkey, _rowtab
-	.globl	_cur_code, _render_mapwr, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
-	.globl	_dirty, _drow, _amask, _arow, _avis, _crows
+	.globl	_map_rd, _map_wr, _map_wr3, _fetch, _fshift, _dlkey, _rowtab
+	.globl	_cur_code, _rhook, _frow, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
+	.globl	_dirty, _drow, _amask, _arow, _avis, _crows, _wgen
 	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tisafe, _tiksp
+	.globl	_sound_out, _snd_dyn, _pokey, _cur_page, _page
 
 / код 0177130 страницы n в режиме Std10 (как PCODE в smk.h)
 PCA = 060 | 02000 | 4			/ PG_MAPA = 3
@@ -53,7 +54,45 @@ _map_wr:
 2:	mov	$06, @$0177130
 	mov	_cur_code, @$0177130
 	mov	$0, @$0177130
-	jmp	_render_mapwr
+	jmp	@_rhook			/ render_mapwr (оверлей HI: map_wr зовут только из него)
+
+/ void map_wr3(uint16_t a, uint8_t v0, uint8_t v1, uint8_t v2): три клетки a..a+2 одной строки
+/ (не $4000, одна страница) — за одно включение страницы карты
+_map_wr3:
+	mov	2(sp), r0
+	mov	$06, @$0177130
+	cmp	r0, $0100000
+	bhis	1f
+	mov	$PCA, @$0177130
+	mov	$0, @$0177130
+	add	$060000, r0
+	br	2f
+1:	mov	$PCB, @$0177130
+	mov	$0, @$0177130
+	add	$020000, r0
+2:	movb	4(sp), (r0)+
+	movb	6(sp), (r0)+
+	movb	010(sp), (r0)
+	mov	$06, @$0177130
+	mov	_cur_code, @$0177130
+	mov	$0, @$0177130
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	6(sp), r2		/ a
+	mov	sp, r3
+	add	$010, r3		/ v0
+	jsr	pc, 3f
+	jsr	pc, 3f
+	jsr	pc, 3f
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
+3:	mov	(r3)+, -(sp)		/ render_mapwr(a, v)
+	mov	r2, -(sp)
+	jsr	pc, @_rhook
+	cmp	(sp)+, (sp)+
+	inc	r2
+	rts	pc
 
 / void fetch(void): видимые строки карты -> want, их адреса rowtab[SROW + i] + SCOL -> lms
 / (dlkey = SROW | SCOL << 8 ставит dl_update). fshift — сдвиг всех строк на столбцы (та же
@@ -65,6 +104,7 @@ _map_wr:
 / Карта — в 040000..0117777: знак адреса выбирает страницу (PCA/PCB), адреса строк растут
 WS = 060
 _fetch:
+	incb	_wgen
 	mov	r2, -(sp)
 	mov	r3, -(sp)
 	mov	r4, -(sp)
@@ -75,7 +115,7 @@ _fetch:
 	add	$_rowtab, r1		/ строка 0
 	movb	_dlkey+1, r2
 	bic	$0177400, r2		/ SCOL
-	cmp	r1, frow
+	cmp	r1, _frow
 	bne	19f
 	mov	r2, r5
 	sub	fcol, r5		/ d
@@ -130,7 +170,7 @@ _fetch:
 	blo	6b
 	br	30f
 19:	mov	$077777, _fshift
-20:	mov	r1, frow
+20:	mov	r1, _frow
 	mov	r2, fcol
 	mov	r1, r0
 	mov	$_lms, r3
@@ -188,95 +228,45 @@ fpg:	mov	$06, @$0177130
 	mov	$0, @$0177130
 	rts	pc
 
-/ void render_mapwr(uint16_t a, uint8_t v) (из map_wr, стек тот же): видимая клетка a — в want,
-/ dirty, drow; анимированный символ — ещё amask, arow, avis, crows. Строки want — строки карты
-/ с frow (rowtab: по 39 строк в блоке 4 КБ, через 0150 байт): строка адреса a — qb[кусок 64 байта]
-/ или следующая, а окно строки (lms, 48 байт) может начаться ещё в предыдущей
 pgs_end:				/ map_rd..fetch включают страницы сами — тут прерывание их не трогает
-_render_mapwr:
-	mov	r2, -(sp)
-	mov	r3, -(sp)
-	mov	r4, -(sp)
-	mov	r5, -(sp)
-	mov	012(sp), r0		/ a
-	mov	r0, r1
-	asl	r1
-	asl	r1
-	swab	r1
-	bic	$0177700, r1
-	movb	qb(r1), r1
-	mov	r0, r2
-	clrb	r2
-	swab	r2
-	asr	r2
-	asr	r2
-	asr	r2
-	bic	$1, r2			/ (a >> 12) * 2
-	add	b39-010(r2), r1		/ строка карты
-	asl	r1
-	sub	frow, r1
-	add	$_rowtab-2, r1		/ 2 * (строка - SROW - 1)
-	mov	$3, r3
-1:	cmp	r1, $056
-	bhi	2f
-	mov	r0, r2
-	sub	_lms(r1), r2
-	cmp	r2, $060
-	blo	3f
-2:	add	$2, r1
-	sob	r3, 1b
-	br	9f
-3:	mov	r1, r3			/ r1 = 2i, r2 = d
-	asl	r3
-	asl	r3
-	asl	r3
-	mov	r3, r0
-	asl	r3
-	add	r0, r3
-	add	_wantp, r3
-	add	r2, r3
-	movb	014(sp), (r3)		/ want[48i + d] = v
-	mov	r1, r3
-	asr	r3
-	movb	$1, _drow(r3)
-	add	r1, r3
-	asl	r3
-	mov	r2, r0
-	asr	r0
-	asr	r0
-	asr	r0
-	add	r0, r3			/ k = 6i + (d >> 3)
-	bic	$0177770, r2
-	movb	bit8(r2), r2
-	bisb	r2, _dirty(r3)
-	movb	014(sp), r0
-	bic	$0177600, r0		/ c
-	mov	r0, r4
-	asr	r4
-	asr	r4
-	asr	r4
-	mov	r0, r5
-	bic	$0177770, r5
-	movb	bit8(r5), r5
-	bitb	r5, anim_bits(r4)
+
+/ void sound_out(void): регистры POKEY -> AY (sound_frame в оверлее PIC, страница 10 и обратно),
+/ если они сменились с прошлого перевода или громкость пульсирует (snd_dyn)
+PG_PIC = 012
+_sound_out:
+	cmp	_pokey, slast
+	bne	1f
+	cmp	_pokey+2, slast+2
+	bne	1f
+	cmp	_pokey+4, slast+4
+	bne	1f
+	cmp	_pokey+6, slast+6
+	bne	1f
+	cmpb	_pokey+010, slast+010
+	bne	1f
+	tstb	_snd_dyn		/ те же: пульсирует один канал — только его громкость
 	beq	9f
-	bisb	r2, _amask(r3)
-	asr	r1
-	movb	$1, _arow(r1)
-	bisb	r5, _avis(r4)
-	asl	r0
-	asl	r0
-	mov	r1, r4
-	asr	r4
-	asr	r4
-	asr	r4
-	add	r4, r0
-	bic	$0177770, r1
-	bisb	bit8(r1), _crows(r0)
-9:	mov	(sp)+, r5
-	mov	(sp)+, r4
-	mov	(sp)+, r3
-	mov	(sp)+, r2
+	mov	$0140006, r1		/ PIC->pulse
+	cmpb	_snd_dyn, $1
+	beq	2f
+	br	3f
+9:	rts	pc
+1:	mov	_pokey, slast
+	mov	_pokey+2, slast+2
+	mov	_pokey+4, slast+4
+	mov	_pokey+6, slast+6
+	movb	_pokey+010, slast+010
+3:	mov	$0140004, r1		/ PIC->sound
+2:	mov	r1, -(sp)
+	clr	-(sp)
+	movb	_cur_page, (sp)
+	mov	$PG_PIC, -(sp)
+	jsr	pc, _page
+	tst	(sp)+
+	mov	2(sp), r1		/ вход из таблицы PIC
+	jsr	pc, @0(r1)
+	jsr	pc, _page
+	cmp	(sp)+, (sp)+
 	rts	pc
 
 / кадровое прерывание БК-0011М (вектор 0100, строка развёртки 256): счёт кадров и отложенный рулон
@@ -329,17 +319,14 @@ _vsync:	incb	_vcnt
 	rts	pc
 
 	.data
-qb:	.byte	0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 9, 10, 11, 11, 12, 12, 13, 14, 14, 15, 16, 16, 17, 17, 18, 19
-	.byte	19, 20, 20, 21, 22, 22, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 30, 30, 31, 32, 32, 33, 33, 34, 35, 35, 36, 36, 37, 38, 38
-b39:	.word	0, 39, 78, 117, 156, 195
-bit8:	.byte	1, 2, 4, 010, 020, 040, 0100, 0200
-anim_bits:	.byte	0xFE, 0x11, 0x00, 0x3C, 0x00, 0x80, 0x01, 0x00, 0xFF, 0x0F, 0x00, 0xE0, 0x40, 0x00, 0x20, 0xF8	/ символы с анимацией глифа
+slast:	.word	-1, -1, -1, -1, -1	/ pokey прошлого перевода (sound_out)
+_rhook:	.word	0			/ render_mapwr: ставит hi_init
 
 	.bss
 hsp:	.=.+2
 _fshift:	.=.+2
 _dlkey:	.=.+2
-frow:	.=.+2
+_frow:	.=.+2
 fcol:	.=.+2
 fpgc:	.=.+2
 fodd:	.=.+2

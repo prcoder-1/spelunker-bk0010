@@ -1,7 +1,8 @@
 / Столкновение спрайта с полем (оверлей TI): pf_hit из coll.c. Проверка против Си на самой
 / БК — test/bkpf.c (make -C test bkpf).
-	.globl	_pf_hit
-	.globl	_bsh, _wantp, _cs, _vscrol, _t2, _t12, _tany, _cflags, _gflag, _csd_coll
+	.globl	_pf_hit, _pf_hit1, _pf_cchk, _pf_csnap, _c1ok
+	.globl	_zp, _hposp, _wgen, _pmgen
+	.globl	_bsh, _wantp, _cs, _vscrol, _t2, _t12, _tany, _cflags, _csd_coll, _glyph_fl
 
 CK = 0176000				/ сегмент 7 страницы TI: символ -> байт csd_coll (ti_init)
 CB = 0176200				/ ... и его разряд
@@ -72,6 +73,7 @@ phr0n:	jmp	phr0
 	sub	r2, r3
 	inc	r3
 	mov	r3, nrow
+	mov	r3, nrow0
 	asl	r2
 	asl	r2
 	asl	r2			/ 8 * i0
@@ -85,13 +87,14 @@ phr0n:	jmp	phr0
 	add	r2, r1
 	add	_wantp, r1
 	mov	r1, wrow		/ want + 48 * i0 + j0
+	mov	r1, wrow0
 	movb	016(sp), r0		/ kind
 	clrb	k012
-	mov	$2, r1
+	mov	$040, r1		/ нужные флаги cflags
 	mov	$_t2, r2
 	tstb	r0
 	beq	2f
-	mov	$7, r1
+	mov	$0160, r1
 	mov	$_tany, r2
 	cmpb	r0, $1
 	beq	2f
@@ -179,7 +182,7 @@ phcf:	movb	_cflags(r0), r1
 	beq	3f
 	tstb	-1(r3)
 	bpl	2f
-	cmpb	r1, $4
+	cmpb	r1, $0100
 	beq	phnx			/ одни точки PF3
 	br	3f
 2:	mov	tk3, tt
@@ -197,13 +200,15 @@ phcf:	movb	_cflags(r0), r1
 	movb	(r0), r0		/ 4 точки спрайта в клетке
 	beq	5f
 	clr	r5
-	bisb	(r2), r5
+	bisb	(r2)+, r5
 	add	tt, r5
 	bitb	(r5), r0
 	bne	phr1
+	sob	r3, 4b
+	br	6f
 5:	inc	r2
 	sob	r3, 4b
-	mov	wsv, r3
+6:	mov	wsv, r3
 phnx:	add	$02000, r4		/ off + 4
 	cmp	r3, wend
 	blo	phcell
@@ -226,15 +231,130 @@ phrc:	bicb	CB(r0), _csd_coll(r1)	/ глиф изменён игрой: флаг�
 	asl	r1
 	asl	r1
 	add	$_cs, r1
-	clrb	_cflags(r0)
-	mov	$010, r5
-1:	clr	r2
-	bisb	(r1)+, r2
-	bisb	_gflag(r2), _cflags(r0)
-	sob	r5, 1b
+	jsr	pc, gfl
+	movb	r2, _cflags(r0)
 	br	phcf
 
+/ uint8_t glyph_fl(const uint8_t *g) — флаги символа для cflags (coll_chars)
+_glyph_fl:
+	mov	2(sp), r1
+	mov	r2, -(sp)
+	mov	r5, -(sp)
+	jsr	pc, gfl
+	mov	r2, r0
+	mov	(sp)+, r5
+	mov	(sp)+, r2
+	rts	pc
+
+/ r1 — глиф (8 байт) -> r2: разряд 4 — есть точки 1, 5 — точки 2, 6 — точки 3 (старшая
+/ тетрада tany). Портит r1, r5
+gfl:	clr	r2
+	.rept	010
+	clr	r5
+	bisb	(r1)+, r5
+	bisb	_tany(r5), r2
+	.endr
+	bic	$0177617, r2
+	rts	pc
+
+/ uint8_t pf_hit1(const struct spd *d, const struct win *w) — pf_hit(d, w, 0) игрока (P1PF): ответ
+/ прошлого вызова, если с тех пор не менялись PY, HPOSP1, рулон, want (wgen), данные P1 (pmgen)
+/ и глифы (c1ok сбрасывает pf_cchk)
+_pf_hit1:
+	tstb	_c1ok
+	beq	1f
+	cmpb	_zp+0152, c1key
+	bne	1f
+	cmpb	_hposp+1, c1key+1
+	bne	1f
+	cmpb	_vscrol, c1key+2
+	bne	1f
+	cmpb	_wgen, c1key+3
+	bne	1f
+	cmpb	_pmgen+1, c1key+4
+	bne	1f
+	movb	c1key+5, r0
+	rts	pc
+1:	movb	_zp+0152, c1key
+	movb	_hposp+1, c1key+1
+	movb	_vscrol, c1key+2
+	movb	_wgen, c1key+3
+	movb	_pmgen+1, c1key+4
+	movb	$1, _c1ok
+	clr	nrow0
+	clr	-(sp)
+	mov	6(sp), -(sp)
+	mov	6(sp), -(sp)
+	jsr	pc, _pf_hit
+	add	$6, sp
+	movb	r0, c1key+5
+	mov	wrow0, c1w		/ окно для pf_cchk
+	mov	nrow0, c1n
+	mov	ncol, c1c
+	rts	pc
+
+/ void pf_cchk(void): csd_coll не та, что в конце прошлого collide, — глифы менялись; ответ pf_hit1
+/ не годен, если среди них символ клетки его окна (символы, что pf_hit1 видел, сбросил в csd_coll;
+/ ответ 1 не зависит от клеток после попадания)
+_pf_cchk:
+	mov	$_csd_coll, r0
+	mov	$c1cs, r1
+1:	cmp	(r0)+, (r1)+
+	bne	2f
+	cmp	r1, $c1cs+020
+	blo	1b
+	rts	pc
+2:	tstb	_c1ok
+	beq	9f
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mov	c1w, r2
+	mov	c1n, r3
+	beq	8f
+3:	mov	c1c, r4
+4:	clr	r0
+	bisb	(r2)+, r0
+	bic	$0177600, r0
+	movb	CK(r0), r1
+	movb	_csd_coll(r1), r5
+	bicb	c1cs(r1), r5		/ отмеченные после снимка
+	bitb	CB(r0), r5
+	bne	7f
+	sob	r4, 4b
+	sub	c1c, r2
+	add	$060, r2
+	sob	r3, 3b
+	br	8f
+7:	clrb	_c1ok
+8:	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+9:	rts	pc
+
+/ void pf_csnap(void): снимок csd_coll в конце collide
+_pf_csnap:
+	mov	$_csd_coll, r0
+	mov	$c1cs, r1
+1:	mov	(r0)+, (r1)+
+	cmp	r1, $c1cs+020
+	blo	1b
+	rts	pc
+
+	.data
+_c1ok:	.byte	0
+c1key:	.byte	0, 0, 0, 0, 0, 0	/ PY, HPOSP1, рулон, wgen, pmgen P1, ответ
+	.even
+c1cs:	.word	0, 0, 0, 0, 0, 0, 0, 0
+
 	.bss
+c1w:	.=.+2
+c1n:	.=.+2
+c1c:	.=.+2
+wrow0:	.=.+2
+nrow0:	.=.+2
 ncol:	.=.+2
 nrow:	.=.+2
 bt0:	.=.+2

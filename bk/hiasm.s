@@ -2,9 +2,10 @@
 / Си-версии pm_copy и sound_update — в game2.c/game3.c под HOST (стенд).
 	.include "gen/img.inc"
 	.globl	_img_ptr, _pm_copy, _sound_update, _rprep, _status_update, _bcd_add
-	.globl	_lift2_update, _lift2_draw, _checkpoint, _cs_touch, _cs, _cs_gen, _map4000
+	.globl	_lift2_update, _lift2_draw, _checkpoint, _csd_coll, _csd_draw, _cs, _cs_gen, _map4000
 	.globl	_probe, _probe_env, _map_rd
-	.globl	_zp, _pm, _pokey, _img_b, _random8, _lms, _rflags, _stat_txt, _stat_part
+	.globl	_render_mapwr, _rowtab, _wantp, _drow, _dirty, _amask, _arow, _avis, _crows, _wgen, _frow
+	.globl	_zp, _pm, _pmgen, _pmkey, _pokey, _img_b, _random8, _lms, _rflags, _stat_txt, _stat_part
 
 	ATA	REV, 0x17D9		/ зеркальные байты спрайта
 	ATA	SND_ID, 0x1C2D		/ текущий эффект канала
@@ -89,10 +90,6 @@ _pm_copy:
 	add	r3, r4
 	bic	$0177400, r4
 	clr	r0			/ режим: 1 — зеркально, 2 — AND RANDOM
-	mov	r1, r5
-	inc	r5
-	swab	r5
-	add	$_pm, r5		/ плоскость: pm + (x + 1) * $100
 	cmp	r1, $2
 	bhi	3f			/ P3
 	bne	1f			/ P0, P1
@@ -104,9 +101,36 @@ _pm_copy:
 	beq	2f
 	inc	r0
 2:	tstb	_zp+0307		/ DEATH_FX
-	beq	3f
+	beq	31f
 	bis	$2, r0
-3:	mov	r4, r1			/ индекс d 8-битный: сначала min(y, d + 1) байт от p + d вниз,
+	incb	_pmgen(r1)		/ AND RANDOM — каждый раз заново
+	br	3f
+31:	mov	r1, r5			/ P0, P1: те же данные на том же месте, плоскость с тех пор не писалась — уже там
+	asl	r5
+	add	r1, r5
+	asl	r5
+	add	$_pmkey, r5		/ ключ: конец источника, d, режим, y, поколение
+	cmp	r2, (r5)
+	bne	32f
+	cmpb	r4, 2(r5)
+	bne	32f
+	cmpb	r0, 3(r5)
+	bne	32f
+	cmpb	r3, 4(r5)
+	bne	32f
+	cmpb	_pmgen(r1), 5(r5)
+	beq	9f
+32:	mov	r2, (r5)+
+	movb	r4, (r5)+
+	movb	r0, (r5)+
+	movb	r3, (r5)+
+	incb	_pmgen(r1)
+	movb	_pmgen(r1), (r5)
+3:	mov	r1, r5
+	inc	r5
+	swab	r5
+	add	$_pm, r5		/ плоскость: pm + (x + 1) * $100
+	mov	r4, r1			/ индекс d 8-битный: сначала min(y, d + 1) байт от p + d вниз,
 	inc	r1			/ остаток — от p + $FF
 	cmp	r1, r3
 	blos	4f
@@ -545,12 +569,8 @@ _lift2_update:
 	beq	9f
 6:	movb	r0, l2ph
 	movb	_cs_gen, l2gen
-	mov	r0, -(sp)
-	mov	$013, -(sp)
-	mov	$0100, -(sp)
-	jsr	pc, _cs_touch
-	cmp	(sp)+, (sp)+
-	mov	(sp)+, r0
+	bis	$03777, _csd_coll+010	/ cs_touch($40, 11)
+	bis	$03777, _csd_draw+010
 	bic	$0177400, r0
 	mov	r2, -(sp)
 	mov	r3, -(sp)
@@ -606,10 +626,28 @@ _probe:
 	swab	r0
 	movb	r0, _zp+0254
 	swab	r0
-	mov	r0, -(sp)
+	cmp	r1, $060		/ клетка видна и want свежий — из want, без страниц карты
+	bhis	7f
+	cmpb	_zp+0252, $030
+	bhis	7f
+	bitb	$RF_FETCH, _rflags
+	bne	7f
+	movb	_zp+0252, r0
+	bic	$0177400, r0
+	asl	r0
+	asl	r0
+	asl	r0
+	asl	r0
+	add	r0, r1
+	asl	r0
+	add	r0, r1
+	add	_wantp, r1		/ want + 48 * $AA + столбец
+	movb	(r1), r0
+	br	8f
+7:	mov	r0, -(sp)
 	jsr	pc, _map_rd
 	tst	(sp)+
-	movb	r0, _zp+0255		/ PROBE_C
+8:	movb	r0, _zp+0255		/ PROBE_C
 	bic	$0177600, r0
 	asl	r0
 	asl	r0
@@ -731,7 +769,104 @@ sfill:	decb	r1
 	sob	r3, sfill
 	rts	pc
 
+
+/ void render_mapwr(uint16_t a, uint8_t v) (из map_wr, стек тот же): видимая клетка a — в want,
+/ dirty, drow; анимированный символ — ещё amask, arow, avis, crows. Строки want — строки карты
+/ с frow (rowtab: по 39 строк в блоке 4 КБ, через 0150 байт): строка адреса a — qb[кусок 64 байта]
+/ или следующая, а окно строки (lms, 48 байт) может начаться ещё в предыдущей
+_render_mapwr:
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mov	012(sp), r0		/ a
+	mov	r0, r1
+	asl	r1
+	asl	r1
+	swab	r1
+	bic	$0177700, r1
+	movb	qb(r1), r1
+	mov	r0, r2
+	clrb	r2
+	swab	r2
+	asr	r2
+	asr	r2
+	asr	r2
+	bic	$1, r2			/ (a >> 12) * 2
+	add	b39-010(r2), r1		/ строка карты
+	asl	r1
+	sub	_frow, r1
+	add	$_rowtab-2, r1		/ 2 * (строка - SROW - 1)
+	mov	$3, r3
+1:	cmp	r1, $056
+	bhi	2f
+	mov	r0, r2
+	sub	_lms(r1), r2
+	cmp	r2, $060
+	blo	3f
+2:	add	$2, r1
+	sob	r3, 1b
+	br	9f
+3:	incb	_wgen
+	mov	r1, r3			/ r1 = 2i, r2 = d
+	asl	r3
+	asl	r3
+	asl	r3
+	mov	r3, r0
+	asl	r3
+	add	r0, r3
+	add	_wantp, r3
+	add	r2, r3
+	movb	014(sp), (r3)		/ want[48i + d] = v
+	mov	r1, r3
+	asr	r3
+	movb	$1, _drow(r3)
+	add	r1, r3
+	asl	r3
+	mov	r2, r0
+	asr	r0
+	asr	r0
+	asr	r0
+	add	r0, r3			/ k = 6i + (d >> 3)
+	bic	$0177770, r2
+	movb	bit8(r2), r2
+	bisb	r2, _dirty(r3)
+	movb	014(sp), r0
+	bic	$0177600, r0		/ c
+	mov	r0, r4
+	asr	r4
+	asr	r4
+	asr	r4
+	mov	r0, r5
+	bic	$0177770, r5
+	movb	bit8(r5), r5
+	bitb	r5, anim_bits(r4)
+	beq	9f
+	bisb	r2, _amask(r3)
+	asr	r1
+	movb	$1, _arow(r1)
+	bisb	r5, _avis(r4)
+	asl	r0
+	asl	r0
+	mov	r1, r4
+	asr	r4
+	asr	r4
+	asr	r4
+	add	r4, r0
+	bic	$0177770, r1
+	bisb	bit8(r1), _crows(r0)
+9:	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
+
 	.data
+qb:	.byte	0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 9, 10, 11, 11, 12, 12, 13, 14, 14, 15, 16, 16, 17, 17, 18, 19
+	.byte	19, 20, 20, 21, 22, 22, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 30, 30, 31, 32, 32, 33, 33, 34, 35, 35, 36, 36, 37, 38, 38
+b39:	.word	0, 39, 78, 117, 156, 195
+bit8:	.byte	1, 2, 4, 010, 020, 040, 0100, 0200
+anim_bits:	.byte	0xFE, 0x11, 0x00, 0x3C, 0x00, 0x80, 0x01, 0x00, 0xFF, 0x0F, 0x00, 0xE0, 0x40, 0x00, 0x20, 0xF8	/ символы с анимацией глифа
 l2t:	.word	L2T0, L2T1, L2T2, L2T3, L2T4, L2T5, L2T6, L2T7, L2T8, L2T9, L2T10
 l2ph:	.byte	0377			/ фаза и cs_gen последней записи глифов лифта
 l2gen:	.byte	0

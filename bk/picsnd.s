@@ -1,7 +1,7 @@
 / Оверлей PIC: регистры POKEY (AUDF1..4, AUDC1..4, частота 64 кГц) -> AY-3-8910 на 0177714,
 / раз в кадр. Переменные — в .data: bss оверлея не обнуляется.
 	.text
-	.globl	_sound_frame, _pokey, ___udivhi3
+	.globl	_sound_frame, _sound_pulse, _pokey, ___udivhi3, _snd_dyn
 
 / void sound_frame(void). Канал A — POKEY 1, B — POKEY 2, C — громкий из POKEY 3 и 4.
 / Чистый тон: период AY = 3,352·(AUDF+1); $A0, $E0 — тон без шума; 4-битный полином ($C0) —
@@ -20,6 +20,7 @@ _sound_frame:
 1:	mov	$077, r4		/ mix
 	clr	r3			/ noise
 	clr	envp
+	clrb	_snd_dyn
 	clr	r5			/ k
 2:	mov	r5, r1			/ канал POKEY
 	cmp	r5, $2
@@ -181,10 +182,18 @@ p40:	movb	vol, r2
 	cmp	r0, $5
 	beq	2f
 	mov	$0155757, r1
-2:	mov	r2, -(sp)
+2:	cmp	r2, qn		/ частное прошлого кадра
+	bne	21f
+	cmp	r1, qc
+	beq	22f
+21:	mov	r2, qn
+	mov	r1, qc
+	mov	r2, -(sp)
 	mov	r1, -(sp)
 	jsr	pc, ___udivhi3
 	cmp	(sp)+, (sp)+
+	mov	r0, qr
+22:	mov	qr, r0
 	mov	(sp)+, r1
 	cmp	r0, $05244		/ n·k <= 62
 	blo	3f
@@ -213,28 +222,24 @@ p40:	movb	vol, r2
 	asl	r0
 	asl	r0
 	asl	r0
+	incb	_snd_dyn		/ фаза идёт: переводить и без смены регистров POKEY
 	mov	r5, r2
 	asl	r2
-	add	r0, mph(r2)
-	mov	mph(r2), r0
-	swab	r0
-	bic	$0177400, r0
-	asr	r0
-	asr	r0
-	asr	r0
-	movb	atab(r0), r0
-	movb	vol, r2
-	sub	r0, r2
-	bgt	6f
-	clrb	vol
-9:	rts	pc
+	mov	r2, pch			/ для sound_pulse: канал, шаг фазы, громкость до пульсации
+	mov	r0, pinc
+	movb	vol, pvol
+	jsr	pc, pvl
+	movb	r2, plast
+	movb	r2, vol
+	bne	8f
+	rts	pc
 5:	movb	vol, r2
-6:	inc	r2
+	inc	r2
 	cmp	r2, $017
 	blos	7f
 	mov	$017, r2
 7:	movb	r2, vol
-	bicb	bitn(r5), r4		/ шум с частотой отсчётов POKEY: период 1,625·n, не больше 31
+8:	bicb	bitn(r5), r4		/ шум с частотой отсчётов POKEY: период 1,625·n, не больше 31
 	mov	4(sp), r3
 	inc	r3
 	mov	r3, r0
@@ -244,9 +249,52 @@ p40:	movb	vol, r2
 	asr	r0
 	add	r0, r3
 	cmp	r3, $037
-	blos	9b
+	blos	9f
 	mov	$037, r3
+9:	rts	pc
+
+/ фаза канала pch += pinc -> r2: громкость pvol, приглушённая по atab (0..017)
+pvl:	mov	pch, r2
+	add	pinc, mph(r2)
+	mov	mph(r2), r0
+	swab	r0
+	bic	$0177400, r0
+	asr	r0
+	asr	r0
+	asr	r0
+	movb	atab(r0), r0
+	movb	pvol, r2
+	sub	r0, r2
+	bgt	1f
+	clr	r2
 	rts	pc
+1:	inc	r2
+	cmp	r2, $017
+	blos	2f
+	mov	$017, r2
+2:	rts	pc
+
+/ void sound_pulse(void): регистры POKEY с прошлого перевода те же, пульсирует один канал —
+/ только его громкость
+_sound_pulse:
+	tstb	plast
+	beq	2f
+	mov	r2, -(sp)
+	jsr	pc, pvl
+	tst	r2
+	beq	1f			/ смолк: шум и микшер — полным переводом
+	movb	r2, plast
+	mov	r2, r0
+	mov	pch, r2
+	asr	r2
+	add	$010, r2
+	jsr	pc, ayw
+	mov	(sp)+, r2
+	rts	pc
+1:	mov	pch, r2
+	sub	pinc, mph(r2)		/ фазу продвинет sound_frame
+	mov	(sp)+, r2
+2:	jmp	_sound_frame
 
 / регистр r2 AY := младший байт r0, если изменился (портит r0)
 ayw:	tstb	ay_ok
@@ -274,3 +322,11 @@ vol:	.byte	0
 	.even
 mph:	.word	0, 0, 0			/ фаза пульсации $40 по каналам
 envp:	.word	0			/ период огибающей в этом кадре (0 — не нужна)
+qn:	.word	0			/ p40: делитель, делимое и частное прошлого деления
+qc:	.word	0
+qr:	.word	0
+pch:	.word	0			/ sound_pulse: 2 * канал, шаг фазы, громкость до пульсации
+pinc:	.word	0
+pvol:	.byte	0
+plast:	.byte	0			/ громкость канала в прошлом кадре (0 — молчал)
+	.even

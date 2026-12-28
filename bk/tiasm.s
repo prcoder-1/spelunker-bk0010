@@ -2,17 +2,18 @@
 / (сегмент 7 страницы TI) по плоскостям: байт строки l символа c — CSBKC + l*0400 + (int8)c,
 / символ, прочитанный movb со знаком, сразу служит индексом. Таблицы сегмента 7 заполняет ti_init.
 	.globl	_draw_full, _draw_dirty, _glyph_diff
-	.globl	_wantp, _dirty, _drow, _cs, _rflags, _csd_draw, _cs_drawn, _avis, _bsh, _exp4
+	.globl	_wantp, _dirty, _drow, _cs, _rflags, _csd_draw, _avis, _bsh, _exp4
 	.globl	_sdt, _rspr, _rjlo, _rjhi, _nab, _roll, _amask, _arow, _gdb, _crows
+	.globl	_asnap, _acnt, _acol
 	.globl	_mask_shift, _amask_rect, _anim_dirty, _do_roll, _ti_present, _st_lo, _st_n, cp24e, cl24e
 	.globl	_rpost, _sroll
 
 CSBK = 0170000				/ 8 плоскостей по 0400
 CSBKC = CSBK + 0200
-PPM = 0174000				/ P0+P1: маска точек по (d0 << 4) | d1
-PPC = 0174400				/ ... их цвета
-CONV0 = 0175000				/ байт глифа -> байт БК
-CONV1 = 0175400				/ ... для инверсного символа (PF3)
+PPMC = 0174200				/ P0+P1: маска точек по (int8)((d0 << 4) | d1)
+PPCC = 0174600				/ ... их цвета
+CONV0 = 0175200				/ байт глифа (со знаком) -> байт БК: таблица сдвинута на 128
+CONV1 = 0175600				/ ... для инверсного символа (PF3)
 CK = 0176000				/ символ & 0177 -> номер байта маски (c >> 3)
 CB = 0176200				/ ... и разряд в нём
 ISA = 0176400				/ (int8)символ + 0200 -> анимированный ли (не 0)
@@ -131,6 +132,10 @@ cslow:
 	movb	CSBKC+03400(r0), buf+7
 	mov	$_sdt, r5
 	mov	$NSPR, scnt
+	cmpb	rmask, $1		/ только P0+P1 — сразу последняя запись sdt
+	bne	3f
+	mov	$_sdt+074, r5		/ 5 * SD_SIZE
+	mov	$1, scnt
 3:	bitb	SD_BIT(r5), rmask
 	beq	8f
 	cmpb	r3, SD_J0(r5)
@@ -185,7 +190,18 @@ cslow:
 	dec	scnt
 	bne	3b
 	mov	(sp)+, r1
-	mov	$buf, r0
+	cmp	cfast, $cfast8		/ 8 строк без перехода за конец ОЗУ экрана
+	bne	92f
+	movb	buf, (r1)
+	movb	buf+1, 0100(r1)
+	movb	buf+2, 0200(r1)
+	movb	buf+3, 0300(r1)
+	movb	buf+4, 0400(r1)
+	movb	buf+5, 0500(r1)
+	movb	buf+6, 0600(r1)
+	movb	buf+7, 0700(r1)
+	br	93f
+92:	mov	$buf, r0
 	add	l0, r0
 	mov	nl, r2
 9:	movb	(r0)+, (r1)
@@ -193,7 +209,7 @@ cslow:
 	bpl	91f
 	sub	$040000, r1
 91:	sob	r2, 9b
-	mov	(sp)+, r5
+93:	mov	(sp)+, r5
 	mov	(sp)+, r4
 	mov	(sp)+, r3
 	mov	(sp)+, r2
@@ -222,19 +238,19 @@ pa:	clr	r0
 	bisb	(r4)+, r0
 	add	r3, r0
 	movb	(r0), r0		/ d0
-	asl	r0
-	asl	r0
-	asl	r0
-	asl	r0
+	movb	x16(r0), r0		/ d0 << 4 со знаком
 	bis	r5, r0
 	beq	1f
-	bicb	PPM(r0), (r2)
-	bisb	PPC(r0), (r2)
+	bicb	PPMC(r0), (r2)
+	bisb	PPCC(r0), (r2)+
+	sob	r1, pa
+	rts	pc
 1:	inc	r2
 	sob	r1, pa
 	rts	pc
 
-/ void draw_dirty(uint8_t v): клетки по битам dirty (строки — по drow)
+/ void draw_dirty(uint8_t v): клетки по битам dirty (строки — по drow). Средняя строка без
+/ спрайтов, целиком в ОЗУ экрана — без rowset, клетки по 8 строк прямо здесь
 _draw_dirty:
 	mov	r2, -(sp)
 	mov	r3, -(sp)
@@ -249,9 +265,43 @@ _draw_dirty:
 1:	tstb	_drow(r5)
 	bne	2f
 	add	$6, r4
-	br	6f
+	jmp	6f
 2:	clrb	_drow(r5)
-	jsr	pc, rowset
+	tstb	_rspr(r5)
+	bne	20f
+	tst	r5
+	beq	20f
+	cmp	r5, $027
+	beq	20f
+	mov	r5, r0			/ строка ОЗУ экрана: 8 + 8i - v + YOFF + рулон
+	asl	r0
+	asl	r0
+	asl	r0
+	add	$010+YOFF, r0
+	sub	dv, r0
+	add	_roll, r0
+	bic	$0177400, r0
+	cmp	r0, $0370
+	bhi	20f			/ за конец ОЗУ экрана — rowset (cfastp)
+	swab	r0
+	clc
+	ror	r0
+	asr	r0
+	add	$VRAM+010, r0
+	mov	r0, r1			/ экран столбца 0
+	mov	wrow, r3		/ want столбца 0
+	.irp	n, 0, 1, 2, 3, 4, 5
+	clr	r2
+	bisb	\n(r4), r2
+	beq	16f
+	clrb	\n(r4)
+	mov	$\n*010, r0
+	jsr	pc, dfst
+16:
+	.endr
+	add	$6, r4
+	br	6f
+20:	jsr	pc, rowset
 	mov	cfast, cfn
 	movb	_rspr(r5), rmask
 	beq	21f
@@ -284,11 +334,36 @@ _draw_dirty:
 6:	add	$060, wrow
 	inc	r5
 	cmp	r5, $030
-	blo	1b
-	mov	(sp)+, r5
+	bhis	7f
+	jmp	1b
+7:	mov	(sp)+, r5
 	mov	(sp)+, r4
 	mov	(sp)+, r3
 	mov	(sp)+, r2
+	rts	pc
+
+/ клетки по разрядам r2 со столбца r0 (r3 — want, r1 — экран столбца 0): 8 строк без спрайтов
+dfst:	mov	r1, -(sp)
+	mov	r3, -(sp)
+	add	r0, r1
+	add	r0, r3
+1:	asr	r2
+	bcc	2f
+	movb	(r3), r0
+	movb	CSBKC(r0), (r1)
+	movb	CSBKC+0400(r0), 0100(r1)
+	movb	CSBKC+01000(r0), 0200(r1)
+	movb	CSBKC+01400(r0), 0300(r1)
+	movb	CSBKC+02000(r0), 0400(r1)
+	movb	CSBKC+02400(r0), 0500(r1)
+	movb	CSBKC+03000(r0), 0600(r1)
+	movb	CSBKC+03400(r0), 0700(r1)
+2:	inc	r3
+	inc	r1
+	tst	r2
+	bne	1b
+	mov	(sp)+, r3
+	mov	(sp)+, r1
 	rts	pc
 
 / void draw_full(uint8_t v, uint8_t j0, uint8_t n): столбцы j0..j0+n-1 поля без спрайтов
@@ -339,7 +414,7 @@ _draw_full:
 	mov	(sp)+, r2
 	rts	pc
 
-/ uint8_t glyph_diff(uint8_t *gd): глифы, изменённые с прошлого вывода, -> cs_drawn и cs_bk.
+/ uint8_t glyph_diff(uint8_t *gd): глифы, изменённые с прошлого вывода, -> cs_bk.
 / При RF_FULL сверяются все; иначе — отмеченные csd_draw, но анимированные символы без клеток
 / на экране (не в avis) ждут в pend, пока клетки не появятся. gd[k] — изменённые символы
 / с клетками (avis); результат — есть ли такие
@@ -351,11 +426,9 @@ _glyph_diff:
 	bitb	$RF_FULL, _rflags
 	beq	5f
 	mov	$_cs, r4
-	mov	$_cs_drawn, r3
 	clr	r5
 1:	jsr	pc, gcmp
 	add	$010, r4
-	add	$010, r3
 	inc	r5
 	cmp	r5, $0200
 	blo	1b
@@ -387,25 +460,22 @@ _glyph_diff:
 	mov	r1, gm
 	asl	r5
 	asl	r5
-	asl	r5
-	mov	r5, gc			/ первый символ слова
+	asl	r5			/ первый символ слова
+	mov	r5, r4
+	asl	r4
+	asl	r4
+	asl	r4
+	add	$_cs, r4		/ его глиф
 	mov	$1, gbit
 	clr	gres
 7:	clc
 	ror	gm
 	bcc	71f
-	mov	gc, r5
-	mov	r5, r4
-	asl	r4
-	asl	r4
-	asl	r4
-	mov	r4, r3
-	add	$_cs, r4
-	add	$_cs_drawn, r3
 	jsr	pc, gcmp
 	beq	71f
 	bis	gbit, gres
-71:	inc	gc
+71:	inc	r5
+	add	$010, r4
 	asl	gbit
 	tst	gm
 	bne	7b
@@ -431,33 +501,23 @@ _glyph_diff:
 	mov	(sp)+, r2
 	rts	pc
 
-/ r4 — глиф в cs, r3 — в cs_drawn, r5 — символ 0..127: сменился — запомнить и перевести в cs_bk
-/ (оба варианта цвета), r0 = 1; иначе r0 = 0. Портит r0..r2
-gcmp:	cmp	(r4), (r3)
-	bne	1f
-	cmp	2(r4), 2(r3)
-	bne	1f
-	cmp	4(r4), 4(r3)
-	bne	1f
-	cmp	6(r4), 6(r3)
-	bne	1f
-	clr	r0
-	rts	pc
-1:	mov	(r4), (r3)
-	mov	2(r4), 2(r3)
-	mov	4(r4), 4(r3)
-	mov	6(r4), 6(r3)
-	mov	r4, r1
+/ r4 — глиф в cs, r5 — символ 0..127: строки, у которых на БК другой вид, — в cs_bk (оба варианта
+/ цвета; CONV1 совпадает, когда совпал CONV0: в обоих точки 1 и 2 одного цвета). Есть такие —
+/ r0 != 0 (Z = 0). Портит r0..r3
+gcmp:	mov	r4, r1
 	mov	r5, r2
 	add	$CSBKC, r2
-	.rept	010
-	clr	r0
-	bisb	(r1)+, r0
-	movb	CONV0(r0), (r2)
-	movb	CONV1(r0), -0200(r2)
-	add	$0400, r2
+	clr	r3
+	.irp	k, 0, 1, 2, 3, 4, 5, 6, 7
+	movb	(r1)+, r0
+	cmpb	CONV0(r0), \k*0400(r2)
+	beq	1f
+	movb	CONV0(r0), \k*0400(r2)
+	movb	CONV1(r0), \k*0400-0200(r2)
+	inc	r3
+1:
 	.endr
-	mov	$1, r0
+	mov	r3, r0
 	rts	pc
 
 / void do_roll(int16_t dy, uint8_t v, uint8_t async): рулон — поле на dy строк вверх (dy < 0 — вниз,
@@ -702,7 +762,62 @@ sun:	cmp	r1, $-2
 / строку, начиная с пропуска
 srun:	tst	r5
 	beq	9f
-	clr	sph
+	tst	salt
+	bne	10f
+	mov	r5, r0			/ без перехода за край ОЗУ экрана — без проверок в каждой строке
+	swab	r0
+	asr	r0
+	asr	r0			/ r5 * 0100
+	tst	rstep
+	bmi	12f
+	mov	r4, r1
+	add	r0, r1
+	cmp	r1, $0100000
+	bhi	10f
+	mov	r3, r1
+	add	r0, r1
+	cmp	r1, $0100000
+	bhi	10f
+	br	13f
+12:	neg	r0
+	mov	r4, r1
+	add	r0, r1
+	cmp	r1, $037700
+	blo	10f
+	mov	r3, r1
+	add	r0, r1
+	cmp	r1, $037700
+	blo	10f
+13:	mov	sen, r2
+	bne	14f
+	add	r0, r4
+	add	r0, r3
+	br	16f
+14:	mov	son, r0
+	mov	r4, r1
+	add	r0, r1
+	add	r3, r0
+	jsr	pc, (r2)
+	add	rstep, r4
+	add	rstep, r3
+	sob	r5, 14b
+16:	tst	rstep
+	bmi	18f
+	tst	r4
+	bpl	17f
+	sub	$040000, r4
+17:	tst	r3
+	bpl	9f
+	sub	$040000, r3
+	rts	pc
+18:	cmp	r4, $040000
+	bhis	19f
+	add	$040000, r4
+19:	cmp	r3, $040000
+	bhis	9f
+	add	$040000, r3
+	rts	pc
+10:	clr	sph
 1:	tst	salt
 	beq	2f
 	com	sph
@@ -944,15 +1059,18 @@ _amask_rect:
 	br	3b
 
 / void anim_dirty(void): клетки amask, у символов которых сменился глиф (gdb), -> dirty, drow.
-/ Просматриваются только строки, где есть эти символы (crows)
-/ разряд amask: символ want k(r2) с изменённым глифом (gdb) -> разряд m в r4
+/ Просматриваются только строки, где есть эти символы (crows); в строке — столбцы её анимированных
+/ клеток из acol (строится по amask строки и годен, пока 6 байт amask те же, что в asnap); больше
+/ ACAP клеток — разбор amask по разрядам. chg — gdb байтами (на время вызова)
+ACAP = 012
+
+/ разряд amask: символ want k(r2) с изменённым глифом -> разряд m в r4
 .macro	abit	k, m
 	asr	r1
 	bcc	1f
 	movb	\k(r2), r0
 	bic	$0177600, r0
-	movb	CK(r0), r5
-	bitb	CB(r0), _gdb(r5)
+	tstb	chg(r0)
 	beq	1f
 	bis	$\m, r4
 1:
@@ -966,86 +1084,239 @@ _anim_dirty:
 	clr	rset			/ строки 0..15
 	clr	rset+2			/ строки 16..23
 	clr	r2			/ 4 * символ
+	clr	r3			/ символ
 	clr	r4
-1:	movb	_gdb(r4), r1
+1:	mov	_gdb(r4), r1		/ словами
 	beq	3f
-	bic	$0177400, r1
 	mov	r2, r0
-2:	asr	r1
+	mov	r3, r5
+2:	clc
+	ror	r1
 	bcc	21f
 	bis	_crows(r0), rset
 	bis	_crows+2(r0), rset+2
+	movb	$1, chg(r5)
 21:	add	$4, r0
+	inc	r5
 	tst	r1
 	bne	2b
-3:	add	$040, r2
-	inc	r4
+3:	add	$0100, r2
+	add	$020, r3
+	add	$2, r4
 	cmp	r4, $020
 	blo	1b
-	mov	$_dirty, r0
-	sub	$_amask, r0
-	mov	r0, doff
-	clr	ai
-	mov	_wantp, awr
-	mov	$_amask, r3
-	br	10f
-9:	mov	(sp)+, r5
-	mov	(sp)+, r4
-	mov	(sp)+, r3
-	mov	(sp)+, r2
-	rts	pc
-15:	add	$6, r3
-16:	add	$060, awr
-	inc	ai
+	bic	$0177400, rset+2	/ только строки 0..23
+	mov	_wantp, r2		/ строка want
+	mov	$_dirty, r5
+	mov	$acol, aptr
+	clr	r4			/ номер строки
 10:	mov	rset, r0
 	bis	rset+2, r0
-	beq	9b
-	clc
+	bne	17f
+	jmp	90f
+17:	tstb	rset
+	bne	14f
+	mov	rset+2, r1		/ 8 строк без символов — разом
+	mov	rset, r0
+	bisb	r1, r0
+	swab	r0
+	mov	r0, rset
+	clrb	r1
+	swab	r1
+	mov	r1, rset+2
+	add	$060, r5
+	add	$0600, r2
+	add	$0120, aptr
+	add	$010, r4
+	br	10b
+14:	bit	$017, rset
+	bne	15f
+	mov	rset, r0		/ 4 строки без символов
+	mov	rset+2, r1
+	.rept	4
+	asr	r1
+	ror	r0
+	.endr
+	mov	r0, rset
+	mov	r1, rset+2
+	add	$030, r5
+	add	$0300, r2
+	add	$4*ACAP, aptr
+	add	$4, r4
+	br	10b
+15:	clc
 	ror	rset+2
 	ror	rset
-	bcc	15b
-	mov	awr, r2
+	bcc	19f
+	mov	r5, r0
+	sub	$_dirty, r0		/ 6 * строка
+	cmp	_amask(r0), asnap(r0)
+	bne	30f
+	cmp	_amask+2(r0), asnap+2(r0)
+	bne	30f
+	cmp	_amask+4(r0), asnap+4(r0)
+	bne	30f
+	movb	acnt(r4), r3		/ 0 — не построен, n + 1 — n столбцов, -1 — много
+	beq	30f
+11:	bpl	16f
+	jmp	40f
+16:	dec	r3
+	beq	19f
+	mov	aptr, r1
+12:	movb	(r1)+, r0		/ столбец
+	add	r2, r0
+	movb	(r0), r0
+	bic	$0177600, r0
+	tstb	chg(r0)
+	beq	13f
+	movb	-1(r1), r0
+	asl	r0
+	mov	r4, -(sp)
+	movb	cinf(r0), r4
+	add	r5, r4
+	bisb	cinf+1(r0), (r4)
+	mov	(sp)+, r4
+	movb	$1, _drow(r4)
+13:	sob	r3, 12b
+19:	add	$6, r5
+	add	$060, r2
+	add	$ACAP, aptr
+	inc	r4
+	br	10b
+
+30:	mov	r5, r3			/ столбцы строки заново
+	sub	$_dirty, r3
+	add	$_amask, r3
+	mov	(r3), asnap(r0)
+	mov	2(r3), asnap+2(r0)
+	mov	4(r3), asnap+4(r0)
+	mov	r4, ai
+	mov	aptr, r1
+	mov	r1, ast
+	mov	r1, alim
+	add	$ACAP, alim
+	clr	acb
 	mov	$6, kcnt
+31:	mov	acb, r4
+	add	$010, acb
+	clr	r0
+	bisb	(r3)+, r0
+	beq	34f
+32:	asr	r0
+	bcc	33f
+	cmp	r1, alim
+	bhis	35f
+	movb	r4, (r1)+
+33:	inc	r4
+	tst	r0
+	bne	32b
+34:	dec	kcnt
+	bne	31b
+	sub	ast, r1
+	inc	r1
+	br	36f
+35:	mov	$0377, r1
+36:	mov	ai, r4
+	movb	r1, acnt(r4)
+	movb	acnt(r4), r3
+	br	11b
+
+40:	mov	r4, ai			/ много клеток: по разрядам amask
+	mov	r5, r3
+	sub	$_dirty, r3
+	add	$_amask, r3
+	mov	r2, awr
+	mov	r5, adr
 	clr	ahit
-11:	clr	r1
+	mov	$6, kcnt
+41:	clr	r1
 	bisb	(r3)+, r1
-	beq	17f
-	clr	r4			/ клетки байта с изменённым глифом
+	beq	47f
+	clr	r4
 	abit	0, 1
 	abit	1, 2
 	abit	2, 4
 	abit	3, 010
 	tst	r1
-	beq	18f
+	beq	48f
 	abit	4, 020
 	abit	5, 040
 	abit	6, 0100
 	abit	7, 0200
-18:	tst	r4
-	beq	17f
-	mov	r3, r5
-	add	doff, r5
-	bisb	r4, -1(r5)
+48:	tst	r4
+	beq	47f
+	bisb	r4, (r5)
 	inc	ahit
-17:	add	$010, r2
+47:	inc	r5
+	add	$010, r2
 	dec	kcnt
-	beq	19f
-	jmp	11b
-19:	tst	ahit
-	beq	20f
-	mov	ai, r5
-	movb	$1, _drow(r5)
-20:	jmp	16b
+	beq	49f
+	jmp	41b
+49:	mov	awr, r2
+	mov	adr, r5
+	mov	ai, r4
+	tst	ahit
+	beq	491f
+	movb	$1, _drow(r4)
+491:	jmp	19b
+
+90:	clr	chg			/ chg — снова нули: в gdb только анимированные (avis), они здесь
+	clr	chg+2			/ 1..8
+	clr	chg+4
+	clr	chg+6
+	clr	chg+010
+	clr	chg+014			/ $0C
+	clr	chg+032			/ $1A..$1D
+	clr	chg+034
+	clr	chg+056			/ $2F, $30
+	clr	chg+060
+	clr	chg+0100		/ $40..$4B
+	clr	chg+0102
+	clr	chg+0104
+	clr	chg+0106
+	clr	chg+0110
+	clr	chg+0112
+	clr	chg+0134		/ $5D..$5F
+	clr	chg+0136
+	clr	chg+0146		/ $66
+	clr	chg+0164		/ $75
+	clr	chg+0172		/ $7B..$7F
+	clr	chg+0174
+	clr	chg+0176
+	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
 
 	.data
+x16:	.byte	0, 020, 040, 060, 0100, 0120, 0140, 0160, 0200, 0220, 0240, 0260, 0300, 0320, 0340, 0360
 srlen:	.byte	010, 010, 010, 020	/ строк в строках текста состояния
+cinf:				/ столбец -> байт строки dirty, разряд
+	.byte	0, 1, 0, 2, 0, 4, 0, 010, 0, 020, 0, 040, 0, 0100, 0, 0200
+	.byte	1, 1, 1, 2, 1, 4, 1, 010, 1, 020, 1, 040, 1, 0100, 1, 0200
+	.byte	2, 1, 2, 2, 2, 4, 2, 010, 2, 020, 2, 040, 2, 0100, 2, 0200
+	.byte	3, 1, 3, 2, 3, 4, 3, 010, 3, 020, 3, 040, 3, 0100, 3, 0200
+	.byte	4, 1, 4, 2, 4, 4, 4, 010, 4, 020, 4, 040, 4, 0100, 4, 0200
+	.byte	5, 1, 5, 2, 5, 4, 5, 010, 5, 020, 5, 040, 5, 0100, 5, 0200
 
 	.bss
+_asnap:
+asnap:	.=.+0220			/ anim_dirty: amask, по которому построены строки acol
+_acnt:
+acnt:	.=.+030
+_acol:
+acol:	.=.+0360
+chg:	.=.+0200
+ast:	.=.+2
+alim:	.=.+2
+acb:	.=.+2
+adr:	.=.+2
 ai1:	.=.+2
 aj0:	.=.+2
 aj1:	.=.+2
-doff:	.=.+2
 ai:	.=.+2
+aptr:	.=.+2
 awr:	.=.+2
 kcnt:	.=.+2
 ahit:	.=.+2
@@ -1078,7 +1349,6 @@ sT:	.=.+2
 scnt:	.=.+2
 dcnt:	.=.+2
 gm:	.=.+2
-gc:	.=.+2
 gbit:	.=.+2
 gres:	.=.+2
 anyg:	.=.+2

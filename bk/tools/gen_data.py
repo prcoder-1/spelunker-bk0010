@@ -115,7 +115,8 @@ with open(os.path.join(OUT, 'tabs.c'), 'w') as f:
         f.write('    ' + ', '.join('0x%04X' % r for r in rows[i:i + 8]) + ',\n')
     f.write('};\n\n/** StatusFont $073F: шрифт строки состояния (ANTIC 4 и 7) */\n')
     ctab(f, 'const uint8_t statfont[512]', M[0x073F:0x093F])
-    f.write('\n/** $3701-$392E: таблицы и мелодия заставки */\n')
+with open(os.path.join(OUT, 'ttab.c'), 'w') as f:   # оверлей PIC (музыка заставки)
+    f.write('// Создано tools/gen_data.py\n#include <stdint.h>\n\n/** $3701-$392E: таблицы и мелодия заставки */\n')
     ctab(f, 'const uint8_t title_tab[%d]' % (0x392F - 0x3701), M[0x3701:0x392F])
 with open(os.path.join(OUT, 'charset0.c'), 'w') as f:
     f.write('// Создано tools/gen_data.py (только для стенда: на БК — в странице MAP?B)\n#include <stdint.h>\n\n')

@@ -33,7 +33,7 @@ CFLAGS+=-DSMK
 KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
 HI_SRC=hihdr.s hiasm.s game1.c game2.c game3.c gen/imgb.s
 TI_SRC=tihdr.s tiasm.s tispr.s pfhit.s ti.c coll.c tiscr.s
-PIC_SRC=pichdr.s pic.c picsnd.s
+PIC_SRC=pichdr.s pic.c picsnd.s gen/ttab.c
 ALL=$(BIN) $(OUT)/GAMEHI1 $(OUT)/GAMETI1 $(OUT)/GAMEPIC $(IMG)
 else ifeq ($(TARGET),bk10)
 ALL=$(BIN) $(IMG)
@@ -68,7 +68,7 @@ $(B)/%.o: %.s | $(B)
 $(B)/kasm.o $(B)/hiasm.o $(B)/tiasm.o: gen/img.inc
 
 # данные из образа памяти Atari (../unpacked)
-gen/img.h gen/img.mk gen/img.inc gen/imgb.s $(DATA) gen/tabs.c: tools/gen_data.py
+gen/img.h gen/img.mk gen/img.inc gen/imgb.s $(DATA) gen/tabs.c gen/ttab.c: tools/gen_data.py
 	python3 -I tools/gen_data.py ../unpacked gen
 
 $(B)/coll.o: gen/colltab.c

@@ -10,6 +10,13 @@
 uint8_t zp[256], pm[0x500], cs[0x400], csd_coll[16], csd_draw[16], coll[16], hposp[4], hposm[4], vscrol;
 uint8_t want[24 * 48 + 2 + 2 * 48];
 uint8_t *wantp = want;
+uint8_t wgen, pmgen[2];
+/* для crt0 игры (ловушки) */
+uint8_t is_bk11, cur_page;
+uint16_t pal_reg;
+void stop_restart(void) { for (;;); }
+void vram_clear(void) {}
+void text_at(uint16_t a, const char *s, uint8_t c) { (void)a; (void)s; (void)c; }
 
 #define CKT ((uint8_t *)070000)   /* CK, CB pfhit.s: сборка теста ставит их в ОЗУ экрана */
 #define CBT ((uint8_t *)070200)
@@ -79,7 +86,7 @@ int main(void)
         for (uint8_t c = 0; c < 128; ++c)
         {
             uint8_t f = glyph_flags(cs + (c << 3));
-            if ((rnd() & 7) == 0) f = (uint8_t)(rnd() & 7);   /* устаревшие флаги — как есть */
+            if ((rnd() & 7) == 0) f = (uint8_t)(rnd() & 0x70);   /* устаревшие флаги — как есть */
             cflags[c] = f;
         }
         for (uint8_t k = 0; k < 16; ++k) csd_coll[k] = (uint8_t)(rnd() & rnd() & rnd());

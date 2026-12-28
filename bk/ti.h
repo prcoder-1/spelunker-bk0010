@@ -32,6 +32,7 @@ extern uint8_t drow[24], arow[24]; /**< в строке есть биты dirty 
 extern uint8_t avis[16];        /**< анимированные символы с клетками на экране (бит на символ) */
 extern uint8_t crows[128 * 4];  /**< строки want с анимированным символом (24 разряда на символ, с избытком) */
 extern uint16_t lms[24];        /**< адреса строк карты для want */
+extern uint8_t wgen;            /**< (ядро) растёт при каждой смене want */
 extern uint16_t dlkey;          /**< (ядро) dl_update: SROW | SCOL << 8 последнего DL_Game */
 extern int16_t fshift;          /**< (ядро) fetch: сдвиг всех строк на столбцы, 0x7FFF — не сдвиг */
 extern uint16_t roll;           /**< рулон экрана (строки), 0 — как после vram_clear */

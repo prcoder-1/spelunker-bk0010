@@ -280,13 +280,13 @@ void anim_2463(void)
         const uint8_t *p = img_ptr((uint16_t)(T(0x24BD)[x] | (T(0x24BD)[x + 1] << 8)));
         uint8_t *d = CSP(0x3E08);
         for (uint8_t y = 0; y < 0x20; ++y) d[y] = p[y];
-        cs_touch(0x41, 4);
+        cs_touchk(0x41, 4);
     }
     if ((FRAME & 0x0F) == 0)
     {
         uint8_t *a = CSP(0x3E38), *b = CSP(0x3E50);
-        cs_touch(0x47, 2);
-        cs_touch(0x4A, 2);
+        cs_touchk(0x47, 2);
+        cs_touchk(0x4A, 2);
         for (uint8_t x = 0; x < 8; ++x)
         {
             uint8_t t = a[x]; a[x] = a[x + 8]; a[x + 8] = t;
@@ -304,8 +304,8 @@ void anim_2511(void)
     const uint8_t *p1 = img_ptr((uint16_t)(T(0x2549)[x] | (T(0x2549)[x + 1] << 8)));
     const uint8_t *p2 = img_ptr((uint16_t)(T(0x2567)[x] | (T(0x2567)[x + 1] << 8)));
     uint8_t *d1 = CSP(0x3FA8), *d2 = CSP(0x3EF8);
-    cs_touch(0x75, 1);
-    cs_touch(0x5F, 1);
+    cs_touchk(0x75, 1);
+    cs_touchk(0x5F, 1);
     for (uint8_t y = 0; y < 8; ++y)
     {
         d1[y] = p1[y];
@@ -327,7 +327,7 @@ void anim_water(void)
 {
     if (FRAME & 3) return;
     uint8_t *d = CSP(0x3CD0);
-    cs_touch(0x1A, 4);
+    cs_touchk(0x1A, 4);
     for (int8_t x = 3; x >= 0; --x)
     {
         const uint8_t *p = wave_step((uint8_t)x);
@@ -348,7 +348,7 @@ static void anim_27e9(void)
 {
     if (map_rd(0x4000)) return;
     const uint8_t *p = tab2839(&zp[0x8E]);
-    cs_touch(3, 4);
+    cs_touchk(3, 4);
     uint8_t *d = CSP(0x3C18);
     for (int8_t y = 15; y >= 0; --y) *d++ = p[y];
     p = tab2839(&zp[0x8F]);
@@ -364,7 +364,7 @@ void anim_27bd(void)
     const uint8_t *p = tab2839(&zp[0x8D]);
     uint8_t *d = CSP(0x3EE8);
     for (uint8_t y = 0; y < 16; ++y) d[y] = p[y];
-    cs_touch(0x5D, 2);
+    cs_touchk(0x5D, 2);
 }
 
 static void fuse_frame(uint8_t a)   /* $290D */
@@ -373,7 +373,7 @@ static void fuse_frame(uint8_t a)   /* $290D */
     const uint8_t *p = img_ptr((uint16_t)(T(0x2924)[a] | (T(0x2924)[a + 1] << 8)));
     uint8_t *d = CSP(0x3FF8);
     for (uint8_t y = 0; y < 8; ++y) d[y] = p[y];
-    cs_touch(0x7F, 1);
+    cs_touchk(0x7F, 1);
 }
 
 /* $2909 (вход с A = 0) */
@@ -763,9 +763,13 @@ void lift2_draw(uint8_t row)
     for (int8_t k = 6; k >= 0; --k, ++x)
     {
         uint16_t p = (uint16_t)(rowtab[(uint8_t)(row + k)] + 0x19);
-        wr(p, T(0x329A)[x]);
-        wr(p + 1, T(0x32A1)[x]);
-        wr(p + 2, T(0x32A8)[x]);
+#ifdef HOST
+        map_wr(p, T(0x329A)[x]);
+        map_wr(p + 1, T(0x32A1)[x]);
+        map_wr(p + 2, T(0x32A8)[x]);
+#else
+        map_wr3(p, T(0x329A)[x], T(0x32A1)[x], T(0x32A8)[x]);
+#endif
     }
 }
 
@@ -803,7 +807,7 @@ void lift2_update(void)
         }
     }
     LIFT2_PH = x;
-    cs_touch(0x40, 11);
+    cs_touchk(0x40, 11);
     uint8_t *d = CSP(0x3E00);
     for (uint8_t k = 0; k < 8; ++k, ++x)
     {
@@ -861,7 +865,7 @@ void level_check(void)
         level_screen(0);
         load_overlay(2);
         for (uint8_t i = 0; i < 8; ++i) CSP(0x3C60)[i] = T(0x33FA)[i];   /* $33EE */
-        cs_touch(0x0C, 1);
+        cs_touchk(0x0C, 1);
         ghost_off();
         clear_player();
         ZWS(0x90, 0x0B68);
@@ -878,6 +882,8 @@ void game_start(void)
     load_overlay(0);
     for (uint16_t i = 0x60; i < 0x100; ++i) zp[i] = 0;
     for (uint16_t i = 0; i < sizeof pm; ++i) pm[i] = 0;
+    ++pmgen[0];
+    ++pmgen[1];
     for (int8_t x = 0x13; x >= 0; --x) zp[0x61 + x] = T(0x2A78)[x];
     vscrol = 0;
     for (uint8_t x = 0; x < 4; ++x) colpm[x] = T(0x2A29)[x];

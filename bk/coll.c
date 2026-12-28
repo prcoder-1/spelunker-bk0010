@@ -10,6 +10,7 @@
 #include "coll.h"
 #ifndef HOST
 #include "plat.h"
+#include "ti.h"
 #endif
 
 #if defined(HOST) || defined(PFTEST)
@@ -21,10 +22,10 @@ const uint8_t anim_chars[NANIM] = {
 uint8_t isanim[128];
 
 /* точки байта глифа (4 бита, бит 3 — левая): значения 2; 1|2; любые (и 3 — для стенда;
-   на БК pf_hit в tiasm.s проверяет t12 | t3 как tany) */
+   на БК pf_hit в tiasm.s проверяет t12 | t3 как tany). Старшая тетрада tany — gflag */
 uint8_t t2[256], t12[256], tany[256];
 static uint8_t t3[256];
-/* байт глифа: бит 0 — есть точки 1, бит 1 — 2, бит 2 — 3 */
+/* байт глифа: бит 4 — есть точки 1, бит 5 — 2, бит 6 — 3 */
 uint8_t gflag[256];
 /* 4 точки байта спрайта в клетке со смещением off = -3..7: bsh[off + 3][байт] */
 uint8_t bsh[11][256];
@@ -39,8 +40,9 @@ void coll_init(void)
             if (px == 1 || px == 2) t12[g] |= b;
             if (px == 3) t3[g] |= b;
             if (px) tany[g] |= b;
-            static const uint8_t pf[4] = { 0, 1, 2, 4 };
+            static const uint8_t pf[4] = { 0, 0x10, 0x20, 0x40 };
             gflag[g] |= pf[px];
+            tany[g] |= pf[px];
         }
     for (uint8_t i = 0; i < NANIM; ++i) isanim[anim_chars[i]] = (uint8_t)(i + 1);
     for (uint8_t k = 0; k < 11; ++k)
@@ -56,14 +58,19 @@ void coll_init(void)
 #include "gen/colltab.c"
 void coll_init(void) {}
 #endif
-/* символ: бит 0 — есть точки 1, бит 1 — 2, бит 2 — 3 */
+/* символ: бит 4 — есть точки 1, бит 5 — 2, бит 6 — 3 */
 uint8_t cflags[128];
 
+#if defined(HOST) || defined(PFTEST)
 static uint8_t glyph_flags(const uint8_t *g)
 {
     return (uint8_t)(gflag[g[0]] | gflag[g[1]] | gflag[g[2]] | gflag[g[3]] |
                      gflag[g[4]] | gflag[g[5]] | gflag[g[6]] | gflag[g[7]]);
 }
+#else
+uint8_t glyph_fl(const uint8_t *g);   /* pfhit.s: gflag — старшая тетрада tany */
+#define glyph_flags glyph_fl
+#endif
 
 #if defined(HOST) || defined(PFTEST)
 /* флаги символа; изменённый игрой (cs_touch) пересчитывается при первом обращении */
@@ -81,8 +88,18 @@ static uint8_t cflag(uint8_t c7)
 
 #endif
 
+#ifndef HOST
+/* pfhit.s: P1PF с памятью прошлого ответа (не менялись место, рулон, want, данные P1, глифы) */
+void pf_cchk(void);     /* в начале collide: глифы сменились с прошлого — память не годна */
+void pf_csnap(void);    /* в конце: снимок csd_coll */
+extern uint8_t c1ok;
+#endif
+
 void coll_chars(void)
 {
+#ifndef HOST
+    c1ok = 0;
+#endif
     const uint8_t *g = cs;
     for (uint8_t c = 0; c < 128; ++c, g += 8) cflags[c] = glyph_flags(g);
     for (uint8_t k = 0; k < 16; ++k) csd_coll[k] = 0;
@@ -161,12 +178,13 @@ static uint8_t data(const struct spd *d, uint8_t s)
 #define PF_HIT_C pf_hit
 #else
 uint8_t pf_hit(const struct spd *d, const struct win *w, uint8_t kind);   /* pfhit.s */
+uint8_t pf_hit1(const struct spd *d, const struct win *w);
 #define PF_HIT_C pf_hit_c   /* образец для test/bkpf.c */
 #endif
 #if defined(HOST) || defined(PFTEST)
 static uint8_t PF_HIT_C(const struct spd *d, const struct win *w, uint8_t kind)
 {
-    static const uint8_t need[3] = { 2, 7, 7 };
+    static const uint8_t need[3] = { 0x20, 0x70, 0x70 };
     uint8_t v = vscrol, h = d->h;
     int16_t c0 = (int16_t)h - 32, c1 = (int16_t)(c0 + 7);
     if (c1 < 0 || c0 > 191) return 0;
@@ -192,7 +210,7 @@ static uint8_t PF_HIT_C(const struct spd *d, const struct win *w, uint8_t kind)
             if ((f & nf) == 0) continue;
             uint8_t use3 = 0;
             if (kind == K_PF012 && (c & 0x80) == 0) use3 = 1;
-            if (kind == K_PF012 && f == 4 && !use3) continue;   /* одни точки PF3 */
+            if (kind == K_PF012 && f == 0x40 && !use3) continue;   /* одни точки PF3 */
             int8_t off = (int8_t)((int16_t)(32 + 4 * j) - h);
             if (off < -3 || off > 7) continue;
             const uint8_t *bt = bsh[off + 3];
@@ -249,10 +267,17 @@ void collide(void)
     struct spd p2 = { pm + 0x300, 0, 0xFF, hposp[2] };
     struct spd p3 = { pm + 0x400, 0, 0xFF, hposp[3] };
     uint8_t have0 = win(&w0, (uint8_t)(PY - 2), 25);   /* P0 и P1 — по Y игрока */
+#ifndef HOST
+    pf_cchk();
+#endif
 
     if (have0)
     {
+#ifndef HOST
+        if ((coll[P1PF] & 2) == 0 && pf_hit1(&p1, &w0)) coll[P1PF] |= 2;
+#else
         if ((coll[P1PF] & 2) == 0 && pf_hit(&p1, &w0, K_PF1)) coll[P1PF] |= 2;
+#endif
         if ((coll[P1PL] & 4) == 0 && win(&w2, (uint8_t)(P2Y - 2), 22) && pl_hit(&p1, &w0, &p2, &w2))
             coll[P1PL] |= 4;
         if ((coll[P1PL] & 8) == 0 && win(&w3, (uint8_t)(P3Y - 2), 26) && pl_hit(&p1, &w0, &p3, &w3))
@@ -281,4 +306,7 @@ void collide(void)
             if ((coll[ipl] & 2) == 0 && pl_hit(&m, &wm, &p1, &w0)) coll[ipl] |= 2;
         }
     }
+#ifndef HOST
+    pf_csnap();
+#endif
 }

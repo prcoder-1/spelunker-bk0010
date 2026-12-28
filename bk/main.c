@@ -16,19 +16,29 @@ constexpr uint8_t TSTEP = 4;    /**< шагов перехода (столбцо
 
 static volatile union TVE_CSR *const tve = (volatile union TVE_CSR *)REG_TVE_CSR;
 
-static void timer_start(void)
+void timer_start(void)
 {
     tve->reg = (1 << TVE_CSR_MON) | (1 << TVE_CSR_RUN) | (1 << TVE_CSR_D4);
 }
 
-/* дождаться конца кадра; 1 — кадр уже опоздал */
-static uint8_t frame_end(void)
+static uint16_t tlim;   /* период кадра в отсчётах таймера */
+
+/* дождаться конца кадра; 1 — кадр уже опоздал: тогда следующий — до ближайшей границы периода
+   (счётчик после нуля идёт дальше; запись в CSR грузит его из предела) */
+uint8_t frame_end(void)
 {
-    uint8_t late = 0;
-    if (tve->reg & (1 << TVE_CSR_FL)) late = 1;
+    if (tve->reg & (1 << TVE_CSR_FL))
+    {
+        uint16_t c = *(volatile uint16_t *)REG_TVE_COUNT;
+        if (c == 0 || c > tlim) c = tlim;
+        *(volatile uint16_t *)REG_TVE_LIMIT = c;
+        timer_start();
+        *(volatile uint16_t *)REG_TVE_LIMIT = tlim;
+        return 1;
+    }
     while ((tve->reg & (1 << TVE_CSR_FL)) == 0) ;
     timer_start();
-    return late;
+    return 0;
 }
 
 static void wait_frames(uint16_t n)
@@ -98,90 +108,7 @@ static void scr_home(void)
 }
 
 /* ---------------------------------------------------------------- заставка $3503 */
-extern const uint8_t title_tab[];   /* $3701-$392E (gen/tabs.c) */
-#define TT(a) (title_tab + ((a) - 0x3701))
-#define T_ENV  zp[0x89]             /* делитель спада громкости */
-#define T_DUR  (zp + 0x8A)          /* $8A-$8D: длительности нот голосов */
-#define T_DIV  zp[0x8E]             /* делитель темпа */
-#define T_AUDC (zp + 0x91)          /* $91-$94: AUDC голосов */
-static const uint8_t *t_ptr;        /* $8F/$90 */
 char hs_txt[] = "000000";           /* D3B37: рекорд на заставке (pic.c) */
-
-static void mus_init(void)          /* $360F */
-{
-    t_ptr = TT(0x3753);
-    T_DIV = 1;
-    for (uint8_t x = 0; x < 4; ++x) T_DUR[x] = 1;
-    for (int8_t x = 8; x >= 0; --x)
-    {
-        pokey[x] = 0;
-        zp[0x91 + x] = 0;
-    }
-}
-
-/* $369B: событие мелодии; 0 — конец, мелодия начата заново (выход и из $3637) */
-static uint8_t mus_event(void)
-{
-    uint8_t x = t_ptr[0], a = t_ptr[1];
-    if (a == 0xFF)
-    {
-        mus_init();
-        return 0;
-    }
-    uint8_t y = (uint8_t)((a >> 6) << 1);   /* голос — разряды 7..6 */
-    pokey[y] = TT(0x3701)[x];
-    uint8_t c = TT(0x3743)[(a & 0x30) >> 4];
-    if (x < 0x17) c |= 0xC0;
-    else c |= 0xA0;
-    pokey[y + 1] = c;
-    y >>= 1;
-    T_AUDC[y] = c;
-    T_DUR[y] = TT(0x3747)[a & 15];
-    /* $36E7: (D3ADC[$4065] + 7) & $FE пишется в $3FD7+[$4065] — в набор символов или
-       карту; GameStart загружает их заново, поэтому здесь опущено */
-    t_ptr += 2;
-    return 1;
-}
-
-static void mus_frame(void)         /* $3637 */
-{
-    pokey[8] = 0;
-    if (--T_DIV == 0)
-    {
-        T_DIV = 4;
-        for (uint8_t i = 0; i < 4; ++i)
-            if (--T_DUR[i] == 0 && !mus_event()) return;
-    }
-    if ((int8_t)--T_ENV >= 0) return;
-    T_ENV = 4;
-    for (uint8_t y = 0; y < 4; ++y)
-    {
-        if (T_DUR[y] >= 9) continue;
-        uint8_t a = T_AUDC[y];
-        if ((a & 15) == 0) continue;
-        a = (uint8_t)((a & 0xF0) | ((a & 15) - 1));
-        pokey[(y << 1) + 1] = a;
-        T_AUDC[y] = a;
-    }
-}
-
-/* заставка, правила: до нового нажатия пробела или кнопки джойстика (мыши), с музыкой */
-static void wait_start(void)
-{
-    uint8_t held = 1;               /* кнопка, нажатая на прошлом экране, — не старт */
-    KEY_NEW = 0;
-    timer_start();
-    for (;;)
-    {
-        frame_end();
-        mus_frame();
-        sound_out();
-        input_frame();
-        if (KEY_NEW && KEY == 0x21) break;      /* пробел, кнопка 2 */
-        if (trig0 || kdir) held = 0;            /* прыжок от стрелки — не кнопка 1 */
-        else if (!held) break;
-    }
-}
 
 static void title(void)             /* $3503 */
 {
@@ -205,18 +132,17 @@ static void title(void)             /* $3503 */
             break;
         }
     }
-    mus_init();
     page(PG_PIC);
     PIC->title();
     page(PG_GAME);
     palette(PAL_TITLE);
-    wait_start();                   /* CONSOL START или TRIG0 */
-#ifndef TESTMODE   /* проверка сборок: сценарий ввода — как без экрана правил */
     page(PG_PIC);
+    PIC->wait(1);                   /* CONSOL START или TRIG0, с музыкой */
+#ifndef TESTMODE   /* проверка сборок: сценарий ввода — как без экрана правил */
     PIC->rules();
-    page(PG_GAME);
-    wait_start();
+    PIC->wait(0);
 #endif
+    page(PG_GAME);
     sound_off();                    /* последняя нота не тянется, пока готовится игра */
     /* $3588: обход проверки защиты ($4077 в карте) и JSR $4000 (RTS) — без следа после GameStart */
     vram_clear();
@@ -246,7 +172,8 @@ void main()
         vram_clear();
         *(volatile uint16_t *)0177716 = MEMREG5;
     }
-    *(volatile uint16_t *)REG_TVE_LIMIT = (uint16_t)(tmr_freq() / 4 / FPS);
+    tlim = (uint16_t)(tmr_freq() / 4 / FPS);
+    *(volatile uint16_t *)REG_TVE_LIMIT = tlim;
     input_init();
     hi_sig = *(volatile uint16_t *)0120000;
     *(volatile uint16_t *)04 = (uint16_t)stop_entry;    /* «СТОП» — с заставки (до этого — отчёт crt0) */
