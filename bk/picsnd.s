@@ -3,7 +3,9 @@
 	.text
 	.globl	_sound_frame, _sound_pulse, _pokey, ___udivhi3, _snd_dyn
 
-/ void sound_frame(void). Канал A — POKEY 1, B — POKEY 2, C — громкий из POKEY 3 и 4.
+/ void sound_frame(void). Слоты: POKEY 1, POKEY 2, громкий из POKEY 3 и 4; канал AY слота — по
+/ pokey[9] (стерео ABC: A слева, B в оба, C справа): 0 — A, B, C (заставка); 1 — B, A, C (игра:
+/ игрок по центру); 2 — B, C, A (призрак левее игрока: эффекты и его мелодия слева).
 / Чистый тон: период AY = 3,352·(AUDF+1); $A0, $E0 — тон без шума; 4-битный полином ($C0) —
 / тон с периодом ×7,5, ×2,5 или ×1,5, если AUDF+1 кратно 3 или 5 (полином идёт с тактом
 / процессора, канал берёт из него каждый 28·(AUDF+1)-й бит), кратно 15 — тишина; $40 — p40;
@@ -21,8 +23,16 @@ _sound_frame:
 	clr	r3			/ noise
 	clr	envp
 	clrb	_snd_dyn
-	clr	r5			/ k
-2:	mov	r5, r1			/ канал POKEY
+	movb	_pokey+011, r0		/ 3·pan: строка amap
+	mov	r0, r1
+	asl	r0
+	add	r1, r0
+	mov	r0, apan
+	clr	r5			/ k — слот
+2:	mov	apan, r0
+	add	r5, r0
+	movb	amap(r0), cha		/ канал AY слота
+	mov	r5, r1			/ канал POKEY
 	cmp	r5, $2
 	bne	3f
 	movb	_pokey+7, r0
@@ -91,11 +101,13 @@ _sound_frame:
 	mov	$07777, r1
 	br	5f
 9:	clrb	vol
-5:	bicb	bitt(r5), r4
+5:	movb	cha, r0
+	bicb	bitt(r0), r4
 	br	7f
 6:	tstb	vol
 	beq	7f
-	bicb	bitn(r5), r4
+	movb	cha, r0
+	bicb	bitn(r0), r4
 	mov	(sp), r3		/ период шума от n = f + 1
 	inc	r3
 	tstb	r2
@@ -115,7 +127,7 @@ _sound_frame:
 	blos	7f
 	mov	$037, r3
 7:	cmp	(sp)+, (sp)+
-	mov	r5, r2
+	movb	cha, r2
 	asl	r2
 	mov	r1, r0
 	jsr	pc, ayw
@@ -124,7 +136,7 @@ _sound_frame:
 	swab	r0
 	bic	$0177760, r0
 	jsr	pc, ayw
-	mov	r5, r2
+	movb	cha, r2
 	add	$010, r2
 	movb	vol, r0
 	jsr	pc, ayw
@@ -166,8 +178,9 @@ _sound_frame:
 / n кратно 31 — 5-битный полином стоит: тон, как $C0.
 / Стек: k, f; r1 — период тона, r3 — шум, r4 — микшер, r5 — канал. Меняет k, r1, r3, r4, vol
 p40:	movb	vol, r2
-	beq	9f
-	mov	4(sp), r2		/ n
+	bne	0f
+	rts	pc
+0:	mov	4(sp), r2		/ n
 	inc	r2
 	mov	r2, r0
 1:	sub	$037, r0
@@ -223,7 +236,7 @@ p40:	movb	vol, r2
 	asl	r0
 	asl	r0
 	incb	_snd_dyn		/ фаза идёт: переводить и без смены регистров POKEY
-	mov	r5, r2
+	movb	cha, r2
 	asl	r2
 	mov	r2, pch			/ для sound_pulse: канал, шаг фазы, громкость до пульсации
 	mov	r0, pinc
@@ -239,7 +252,8 @@ p40:	movb	vol, r2
 	blos	7f
 	mov	$017, r2
 7:	movb	r2, vol
-8:	bicb	bitn(r5), r4		/ шум с частотой отсчётов POKEY: период 1,625·n, не больше 31
+8:	movb	cha, r0
+	bicb	bitn(r0), r4		/ шум с частотой отсчётов POKEY: период 1,625·n, не больше 31
 	mov	4(sp), r3
 	inc	r3
 	mov	r3, r0
@@ -314,13 +328,16 @@ ayw:	tstb	ay_ok
 	.data
 bitt:	.byte	1, 2, 4
 bitn:	.byte	010, 020, 040
+amap:	.byte	0, 1, 2, 1, 0, 2, 1, 2, 0	/ канал AY слота по pokey[9]
 pmul:	.byte	0, 017, 017, 5, 017, 3, 5, 017, 017, 5, 3, 017, 5, 017, 017	/ по (AUDF+1) mod 15
 atab:	.byte	0,0,1,1,1,1,1,1,2,2,2,2,1,1,1,1,1,2,1,2,1,1,1,1,2,2,1,1,1,0,0,0	/ половина огибающей тона POKEY: $40, AUDF 18
 ay_cur:	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 ay_ok:	.byte	0
 vol:	.byte	0
+cha:	.byte	0			/ канал AY текущего слота
 	.even
 mph:	.word	0, 0, 0			/ фаза пульсации $40 по каналам
+apan:	.word	0			/ 3·pokey[9]
 envp:	.word	0			/ период огибающей в этом кадре (0 — не нужна)
 qn:	.word	0			/ p40: делитель, делимое и частное прошлого деления
 qc:	.word	0

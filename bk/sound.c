@@ -8,6 +8,6 @@ uint8_t snd_dyn;    /* PIC: громкость пульсирует — пере
 
 void sound_off(void)
 {
-    for (uint8_t i = 0; i < 9; ++i) pokey[i] = 0;
+    for (uint8_t i = 0; i < 10; ++i) pokey[i] = 0;
     sound_out();
 }

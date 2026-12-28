@@ -251,7 +251,7 @@ _sound_out:
 	bne	1f
 	cmp	_pokey+6, slast+6
 	bne	1f
-	cmpb	_pokey+010, slast+010
+	cmp	_pokey+010, slast+010	/ AUDCTL и стерео-раскладка
 	bne	1f
 	tstb	_snd_dyn		/ те же: пульсирует один канал — только его громкость
 	beq	9f
@@ -264,7 +264,7 @@ _sound_out:
 	mov	_pokey+2, slast+2
 	mov	_pokey+4, slast+4
 	mov	_pokey+6, slast+6
-	movb	_pokey+010, slast+010
+	mov	_pokey+010, slast+010
 3:	mov	$0140004, r1		/ PIC->sound
 2:	mov	r1, -(sp)
 	clr	-(sp)

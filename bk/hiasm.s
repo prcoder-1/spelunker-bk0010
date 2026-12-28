@@ -281,7 +281,13 @@ _sound_update:
 	mov	r3, -(sp)
 	mov	r4, -(sp)
 	mov	r5, -(sp)
-	clrb	_pokey+010		/ AUDCTL
+	mov	$0400, r0		/ AUDCTL = 0; pokey[9] = 1: игрок по центру (picsnd.s)
+	tstb	_zp+0212		/ GH_ON
+	beq	14f
+	cmpb	_zp+0150, _zp+0146	/ P2X < PX: призрак слева — эффекты слева
+	bhis	14f
+	mov	$01000, r0
+14:	mov	r0, _pokey+010
 	mov	$3, r3			/ x; каналы независимы — оба прохода $1C41 в одном
 	mov	$6, r5			/ 2x: pokey
 1:	movb	_zp+0331(r3), r0	/ SND[x]

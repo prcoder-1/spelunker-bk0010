@@ -8,7 +8,7 @@ uint8_t cs[0x400] __attribute__((aligned(2)));
 uint8_t coll[16] __attribute__((aligned(2)));
 uint8_t hposp[4] __attribute__((aligned(2))), hposm[4] __attribute__((aligned(2)));   /* game_dli — словами */
 uint8_t colpm[4], vscrol, porta, trig0;
-uint8_t pokey[9] __attribute__((aligned(2)));   /* sound_out сверяет словами */
+uint8_t pokey[10] __attribute__((aligned(2)));  /* sound_out сверяет словами; [9] — стерео (picsnd.s) */
 uint8_t restart;
 uint8_t cs_gen;
 uint8_t pmgen[2];  /* поколения данных P0, P1: растут при каждой записи (pm_copy, wr, стирание) */
@@ -79,6 +79,6 @@ void load_overlay(uint8_t n)
     asm volatile ("mtps _psw_run" ::: "memory");
     ++cs_gen;
     map4000 = (map_rd)(0x4000);
-    for (uint8_t i = 0; i < 9; ++i) pokey[i] = 0;
+    for (uint8_t i = 0; i < 10; ++i) pokey[i] = 0;
     render_invalidate();
 }

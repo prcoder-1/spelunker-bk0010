@@ -12,7 +12,7 @@
 void collide_ref(void);
 
 uint8_t zp[256], pm[0x500], cs[0x400], pmgen[2];
-uint8_t coll[16], hposp[4], hposm[4], colpm[4], vscrol, pokey[9], porta, trig0;
+uint8_t coll[16], hposp[4], hposm[4], colpm[4], vscrol, pokey[10], porta, trig0;
 uint8_t restart;
 static uint8_t map[0x5A00];
 static uint8_t ovl[3][0x5A00];

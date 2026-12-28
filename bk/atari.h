@@ -170,7 +170,7 @@ extern uint8_t coll[16];    /* регистры столкновений GTIA */
 extern uint8_t hposp[4], hposm[4];
 extern uint8_t colpm[4];
 extern uint8_t vscrol;
-extern uint8_t pokey[9];    /* AUDF1, AUDC1, ... AUDF4, AUDC4, AUDCTL */
+extern uint8_t pokey[10];   /* AUDF1, AUDC1, ... AUDF4, AUDC4, AUDCTL; стерео (picsnd.s) */
 extern uint8_t porta, trig0; /* ввод на этот кадр */
 uint8_t random8(void);      /* RANDOM */
 

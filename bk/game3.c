@@ -21,6 +21,8 @@ static void snd_restart(uint8_t x, uint8_t a)  /* $1C59 */
 void sound_update(void)
 {
     pokey[8] = 0;   /* AUDCTL */
+    pokey[9] = 1;   /* стерео (picsnd.s): игрок по центру; призрак левее — эффекты слева */
+    if (GH_ON && P2X < PX) pokey[9] = 2;
     int8_t x;
     for (x = 3; x >= 0; --x)
     {
