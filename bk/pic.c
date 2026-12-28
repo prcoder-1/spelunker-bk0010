@@ -32,7 +32,7 @@ constexpr uint8_t BAND_Y = PIC_Y + 161;
 void pic_title(void)
 {
     vram_clear();
-    const uint16_t *src = (const uint16_t *)0120000;    /* TITLE в этой же странице */
+    const uint16_t *src = (const uint16_t *)0120000;    /* INTRO.DAT в этой же странице */
     for (uint8_t y = 0; y < 161; ++y)
     {
         volatile uint16_t *d = (volatile uint16_t *)VADDR(PIC_Y + y, PIC_XB);

@@ -189,16 +189,17 @@ def write(name, b, addr=0o120000):
     # с заголовком .BIN (адрес, длина): mkandos.py переносит его в каталог ANDOS
     open(os.path.join(OUT, name), 'wb').write(struct.pack('<HH', addr, len(b)) + bytes(b))
 sf = M[0x073F:0x093F]
-for n in (0, 2):
+for n in (0, 2):   # оверлей 0 — карта уровней 1–3 (MAP1), 2 — уровней 4–6 (MAP2)
+    m = 1 + (n >> 1)
     ov = open(os.path.join(U, 'ovl%d_4000-97FF.bin' % n), 'rb').read()
     a = ov[:0x4000]
     b = ov[0x4000:0x5800] + sf + CS      # + исходный набор символов (окно +015000)
-    write('MAP%dA1' % n, a[:0x3000])
-    write('MAP%dA2' % n, a[0x3000:], 0o150000)
-    write('MAP%dB' % n, b)
+    write('MAP%dA.DAT' % m, a[:0x3000])
+    write('MAP%dB.DAT' % m, a[0x3000:], 0o150000)
+    write('MAP%dC.DAT' % m, b)
 
-write('IMG7', IMG_PARTS[0][0], IMG_PARTS[0][1])
-write('IMGW', IMG_PARTS[1][0], IMG_PARTS[1][1])
+write('LOGIC1.DAT', IMG_PARTS[0][0], IMG_PARTS[0][1])   # таблицы образа: сегмент 7
+write('LOGIC2.DAT', IMG_PARTS[1][0], IMG_PARTS[1][1])   # и хвост окна (IMGW_BASE)
 
 # ------------------------------------------------------------------ заставка
 # Режим E Atari (2 бита на точку, левая точка — старшие разряды) -> байт
@@ -210,7 +211,7 @@ def bkbyte(v):
         r |= TPAL[(v >> (6 - 2 * i)) & 3] << (2 * i)
     return r
 title = M[0xA000:0xAFF0] + M[0xB000:0xB938]
-write('TITLE', bytes(bkbyte(v) for v in title))
+write('INTRO.DAT', bytes(bkbyte(v) for v in title))
 
 # сводка
 print('образ: сегмент 7 — %d байт, окно — %d байт с 0%o' % (len(part7), len(partw), WBASE))

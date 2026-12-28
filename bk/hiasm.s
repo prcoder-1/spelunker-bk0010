@@ -40,7 +40,7 @@
 
 RF_FETCH = 1
 RF_STATUS = 4
-/ хвост сегмента 7 страницы PG_GAME за образом IMG7 (до SEG7_END в gen_data.py)
+/ хвост сегмента 7 страницы PG_GAME за образом LOGIC1.DAT (до SEG7_END в gen_data.py)
 sts = 0175516				/ строка состояния, как отдана в stat_txt (0250 байт)
 st_sig = 0175766			/ входы status_update при прошлой записи (012)
 

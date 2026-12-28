@@ -1,6 +1,6 @@
 # Таблицы оверлея TI готовыми данными: столкновения (coll.c, без кода coll_init на БК), exp4, nab
-# и файл TI7 — таблицы сегмента 7 страницы TI с 0174000 (PPM, PPC, CONV, CK, CB, ISA; как в ti.c).
-# python3 -I tools/mkcoll.py gen/colltab.c gen/TI7
+# и файл RENDER.DAT — таблицы сегмента 7 страницы TI с 0174000 (PPM, PPC, CONV, CK, CB, ISA; как в ti.c).
+# python3 -I tools/mkcoll.py gen/colltab.c gen/RENDER.DAT
 import struct, sys
 
 ANIM = [1, 2, 3, 4, 5, 6, 7, 8, 0x0C, 0x1A, 0x1B, 0x1C, 0x1D, 0x2F, 0x30,

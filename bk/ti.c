@@ -27,7 +27,7 @@ enum { SP_P0 = 2, SP_P1 = 3, SP_P01 = 1, SP_P2 = 1, SP_CART = 3, SP_P3 = 1 };
 static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
 
 /* сегмент 7 страницы TI (tiasm.s): глифы в формате БК по плоскостям, цвета P0+P1, перевод байтов;
-   таблицы с PPM — файл TI7 (tools/mkcoll.py: те же pfcol и SP_*) */
+   таблицы с PPM — файл RENDER.DAT (tools/mkcoll.py: те же pfcol и SP_*) */
 #define CS_BK ((uint16_t *)0170000)
 #define PPM ((uint8_t *)0174000)
 #define PPC ((uint8_t *)0174400)

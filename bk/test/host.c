@@ -297,19 +297,19 @@ int main(int argc, char **argv)
     int tele = argc > 4 ? atoi(argv[4]) : 0;   /* период телепортов, 0 — без них */
     const char *dir = argc > 3 ? argv[3] : "gen";
     uint8_t a[0x4000], b[0x1A00];
-    load(dir, "MAP0A1", a, 0x3000);
-    load(dir, "MAP0A2", a + 0x3000, 0x1000);
-    load(dir, "MAP0B", b, 0x1A00);
+    load(dir, "MAP1A.DAT", a, 0x3000);
+    load(dir, "MAP1B.DAT", a + 0x3000, 0x1000);
+    load(dir, "MAP1C.DAT", b, 0x1A00);
     memcpy(ovl[0], a, 0x4000);
     memcpy(ovl[0] + 0x4000, b, 0x1A00);
-    load(dir, "MAP2A1", a, 0x3000);
-    load(dir, "MAP2A2", a + 0x3000, 0x1000);
-    load(dir, "MAP2B", b, 0x1A00);
+    load(dir, "MAP2A.DAT", a, 0x3000);
+    load(dir, "MAP2B.DAT", a + 0x3000, 0x1000);
+    load(dir, "MAP2C.DAT", b, 0x1A00);
     memcpy(ovl[2], a, 0x4000);
     memcpy(ovl[2] + 0x4000, b, 0x1A00);
 
-    load(dir, "IMG7", bkmem + 0170000, 0);
-    load(dir, "IMGW", bkmem + IMGW_BASE, 0);
+    load(dir, "LOGIC1.DAT", bkmem + 0170000, 0);
+    load(dir, "LOGIC2.DAT", bkmem + IMGW_BASE, 0);
     porta = 0xFF;
     trig0 = 1;
     coll_init();

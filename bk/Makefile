@@ -47,7 +47,8 @@ PIC_OBJ=$(patsubst %,$(B)/%.o,$(basename $(PIC_SRC)))
 
 # данные в страницах СМК (pack.py, их *_FILES — в files.h); на дискету кладутся следом
 include gen/img.mk
-DATA=gen/TI7 gen/IMGW gen/IMG7 gen/MAP0A1 gen/MAP0A2 gen/MAP0B gen/MAP2A1 gen/MAP2A2 gen/MAP2B gen/TITLE
+DATA=gen/LOGIC1.DAT gen/LOGIC2.DAT gen/RENDER.DAT gen/MAP1A.DAT gen/MAP1B.DAT gen/MAP1C.DAT \
+	gen/MAP2A.DAT gen/MAP2B.DAT gen/MAP2C.DAT gen/INTRO.DAT
 
 .PHONY: all asm-files sizes g-mpi clean
 .SECONDARY:
@@ -75,8 +76,8 @@ gen/img.h gen/img.mk gen/img.inc gen/imgb.s gen/sndt.s gen/animt.s gen/pick.h $(
 
 $(B)/coll.o: gen/colltab.c
 gen/colltab.c: tools/mkcoll.py
-	python3 -I tools/mkcoll.py $@ gen/TI7
-gen/TI7: gen/colltab.c
+	python3 -I tools/mkcoll.py $@ gen/RENDER.DAT
+gen/RENDER.DAT: gen/colltab.c
 
 # шрифт уже лежит в font.s; пересоздать — make font
 font:
@@ -98,7 +99,7 @@ $(B)/TI.out: $(TI_OBJ) ti.ld $(B)/kernel.out
 $(OUT)/RENDER1.OVL: $(B)/TI.out | $(OUT)
 	python3 tools/mkbin.py --split $< $(OUT)/RENDER.OVL 0o120000 12288
 
-# заставка и правила — за картинкой заставки (TITLE до 0134450); bss нет
+# заставка и правила — за картинкой заставки (INTRO.DAT до 0134450); bss нет
 $(B)/PIC.out: $(PIC_OBJ) pic.ld $(B)/kernel.out
 	$(LD) -T pic.ld -R $(B)/kernel.out -Map $(B)/PIC.map -o $@ $(PIC_OBJ) $(LIBGCC)
 	@python3 tools/mkbin.py --check $@ 0o140000 0o160000
