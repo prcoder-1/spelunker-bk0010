@@ -10,6 +10,8 @@ uint8_t want[24 * 48 + 2 + 2 * 48] __attribute__((aligned(2)));   /* и буфе
 uint8_t *wantp = want + 48;     /* строка 0 видимой карты (fetch: запас 48 байт по краям) */
 uint8_t scr6;
 uint16_t pal_reg;
+uint16_t r662;                  /* что записано в 0177662 (kasm.s: scr_show, vsync) */
+volatile uint8_t vflash;
 uint16_t lms[24];               /* адреса строк карты для want */
 uint8_t dirty[24 * 6] __attribute__((aligned(2)));   /* клетки к перерисовке, бит на клетку */
 uint8_t amask[24 * 6] __attribute__((aligned(2)));   /* клетки, где может стоять анимированный символ */

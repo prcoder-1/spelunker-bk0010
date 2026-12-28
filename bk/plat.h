@@ -34,8 +34,6 @@ constexpr uint16_t MEMREG5 = 017400;  /**< 0177716: окно 040000 — стр. 
 constexpr uint16_t MEMREG6 = 074400;  /**< ... и наоборот */
 extern uint8_t scr6;          /**< видна (и в окне 040000) страница 6 */
 extern uint16_t pal_reg;      /**< 0177662 без разряда буфера: палитра, кадровый таймер включён */
-/** @brief Показать страницу scr6 (только БК-0011М) */
-static inline void scr_show(void)
-{
-    *(volatile uint16_t *)0177662 = (uint16_t)(pal_reg | (scr6 ? 0100000 : 0));
-}
+extern volatile uint8_t vflash;   /**< шагов вспышки ($32AF) осталось: палитры ставит кадровое прерывание */
+/** @brief Показать страницу scr6 с палитрой pal_reg (только БК-0011М, kasm.s) */
+void scr_show(void);

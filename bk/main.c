@@ -61,10 +61,23 @@ static void atext(uint8_t y, const uint8_t *t)
     }
 }
 
+/* палитры БК-0011М: поле — чёрный, светло-зелёный, фиолетово-синий, красно-коричневый (земля Atari
+   коричневая); заставка — чёрный, голубой, жёлтый, красный */
+constexpr uint8_t PAL_GAME = 9;
+constexpr uint8_t PAL_TITLE = 11;
+
+static void palette(uint8_t n)
+{
+    vflash = 0;
+    pal_reg = (uint16_t)(n << 8);   /* разряд 14 = 0: кадровое прерывание (TI->present) */
+    if (is_bk11) scr_show();
+}
+
 /* экран DL_343E: «NOW ENTERING THE», название, премия */
 void level_screen(uint8_t wait)
 {
     sound_off();
+    palette(PAL_GAME);              /* $32F1: COLBK = 0 */
     vram_clear();
     atext(93 + YOFF, T(0x3457));
     atext(116 + YOFF, T(0x346F));
@@ -79,23 +92,13 @@ void level_screen(uint8_t wait)
 void victory_screen(void)
 {
     sound_off();
+    palette(PAL_GAME);              /* $3083: COLBK = 0 */
     vram_clear();
     atext(93 + YOFF, T(0x30DA));
     for (uint8_t i = 1; i < 5; ++i) atext((uint8_t)(93 + 20 * i + YOFF), T(0x30DA) + 24 * i);
     wait_frames(1280);
     vram_clear();
     render_invalidate();
-}
-
-/* палитры БК-0011М: поле — чёрный, светло-зелёный, фиолетово-синий, красно-коричневый (земля Atari
-   коричневая); заставка — чёрный, голубой, жёлтый, красный */
-constexpr uint8_t PAL_GAME = 9;
-constexpr uint8_t PAL_TITLE = 11;
-
-static void palette(uint8_t n)
-{
-    pal_reg = (uint16_t)(n << 8);   /* разряд 14 = 0: кадровое прерывание (TI->present) */
-    if (is_bk11) scr_show();
 }
 
 /* видимой и рабочей сделать страницу 5 (переход в соседнюю половину оставляет любую) */
@@ -213,6 +216,12 @@ static void game_loop(void)
             if (restart) break;
             HI->main();
             if (restart) break;
+            {   /* $32AF начал вспышку (FLASH_T $40 -> $3F): 64 кадра палитр — в _vsync (kasm.s) */
+                static uint8_t fl_last;
+                uint8_t f = FLASH_T;
+                if (f != fl_last && f == 0x3F) vflash = 0x40;
+                fl_last = f;
+            }
             uint8_t draw = 1;
 #ifndef TESTMODE   /* проверка сборок: вывод в каждом кадре */
             if (SCROLLING)  /* переход: логика стоит, шаги — пачками по TSTEP без ожидания, вывод — раз на пачку */

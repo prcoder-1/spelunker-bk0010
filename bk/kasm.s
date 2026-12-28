@@ -5,6 +5,7 @@
 	.globl	_cur_code, _rhook, _frow, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
 	.globl	_dirty, _drow, _amask, _arow, _avis, _crows, _wgen
 	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tiksp
+	.globl	_scr_show, _scr6, _pal_reg, _vflash, _r662
 	.globl	_lb_out, _lb, _lbf, _lbn, _lbd
 	.globl	_sound_out, _snd_dyn, _pokey, _cur_page, _page, _zp
 
@@ -284,7 +285,20 @@ _sound_out:
 / rpend ещё не дошёл до rp_wait, HI видео и состояние TI не трогает
 TICODE = 060 | 02001			/ PG_TITLE = 9
 _vsync:	incb	_vcnt
-	tstb	_rpend
+	tstb	_vflash			/ вспышка ($32AF): COLBK из VBI — палитра по ftab в каждом кадре
+	beq	1f
+	decb	_vflash
+	mov	r0, -(sp)
+	movb	_vflash, r0
+	bic	$0177770, r0
+	movb	ftab(r0), r0
+	swab	r0
+	mov	r0, _pal_reg
+	bic	$077777, _r662		/ страница — та, что видна сейчас
+	bis	r0, _r662
+	mov	_r662, @$0177662
+	mov	(sp)+, r0
+1:	tstb	_rpend
 	beq	9f
 	cmp	(sp), $pgs_beg		/ страницу включает сам прерванный код — рулон в другой раз
 	blo	2f
@@ -324,6 +338,20 @@ _vsync:	incb	_vcnt
 	mov	(sp)+, r2
 	mov	(sp)+, r1
 	mov	(sp)+, r0
+	rts	pc
+
+/ $32CA: $00 — палитра поля 9, $08 — 3 (земля жёлтая), $0F — 5 (всё нарисованное белое):
+/ код 00 во всех палитрах чёрный, поэтому вспыхивает не фон, а нарисованное
+ftab:	.byte	011, 5, 5, 011, 3, 5, 3, 011
+
+/ void scr_show(void): 0177662 — палитра pal_reg, видна страница scr6
+_scr_show:
+	mov	_pal_reg, r0
+	tstb	_scr6
+	beq	1f
+	bis	$0100000, r0
+1:	mov	r0, _r662
+	mov	r0, @$0177662
 	rts	pc
 
 / void lb_out(void) (TI->present): строки lb (tiasm.s) — на экран. Портит r0, r1, r3, r4
