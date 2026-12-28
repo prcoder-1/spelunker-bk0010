@@ -6,7 +6,7 @@
 	.globl	_sdt, _rspr, _rjlo, _rjhi, _nab, _roll, _amask, _arow, _gdb, _crows
 	.globl	_asnap, _acnt, _acol
 	.globl	_mask_shift, _amask_rect, _anim_dirty, _do_roll, _ti_present, _st_lo, _st_n, cp24e, cl24e
-	.globl	_rpost, _sroll
+	.globl	_rpost, _sroll, _stage_dirty, _stg, _stgf, _lb, _lbf, _lbn, _lbd, _lb_out
 
 CSBK = 0170000				/ 8 плоскостей по 0400
 CSBKC = CSBK + 0200
@@ -20,6 +20,7 @@ ISA = 0176400				/ (int8)символ + 0200 -> анимированный ли 
 VRAM = 040000
 YOFF = 2
 RF_FULL = 2
+STGN = 0500				/ байт в _stg (screen.c)
 / запись sdt (struct sd в ti.c)
 SD_Y0 = 0
 SD_Y1 = 1
@@ -72,7 +73,17 @@ rowln:	add	l0, r0			/ вход с готовыми sl0 (в r0), l0, nl
 	asr	r0			/ * 0100
 	add	$VRAM+010, r0
 	mov	r0, rbase
-	mov	$cfastp, r0
+	tstb	lbm
+	beq	4f
+	mov	sa, r0			/ открывшиеся строки при отложенном рулоне — в lb
+	sub	lbs, r0
+	swab	r0
+	clc
+	ror	r0
+	asr	r0
+	add	$_lb+010, r0
+	mov	r0, rbase
+4:	mov	$cfastp, r0
 	cmp	r1, $0400		/ строки клеток за концом ОЗУ экрана — только cfastp
 	bhi	3f
 	cmp	nl, $010
@@ -190,7 +201,11 @@ cslow:
 	dec	scnt
 	bne	3b
 	mov	(sp)+, r1
-	cmp	cfast, $cfast8		/ 8 строк без перехода за конец ОЗУ экрана
+	tstb	stgm
+	beq	94f
+	jsr	pc, sbuf		/ в список; места нет — как обычно
+	bcc	93f
+94:	cmp	cfast, $cfast8		/ 8 строк без перехода за конец ОЗУ экрана
 	bne	92f
 	movb	buf, (r1)
 	movb	buf+1, 0100(r1)
@@ -308,7 +323,19 @@ _draw_dirty:
 	movb	_rjlo(r5), rjl
 	movb	_rjhi(r5), rjh
 	mov	$cslow, cfn
-21:	clr	r3
+21:	tstb	stgm
+	beq	25f
+	cmp	cfast, $cfast8
+	bne	24f
+	mov	$cfs8, cfast		/ в список; cslow вне столбцов спрайтов — сюда же
+	cmp	cfn, $cslow
+	beq	25f
+	mov	$cfs8, cfn
+	br	25f
+24:	clrb	rjl			/ неполная строка: все клетки через cslow (буфер в список)
+	movb	$-1, rjh
+	mov	$cslow, cfn
+25:	clr	r3
 	mov	$6, dcnt
 3:	clr	r2
 	bisb	(r4), r2
@@ -350,6 +377,8 @@ dfst:	mov	r1, -(sp)
 1:	asr	r2
 	bcc	2f
 	movb	(r3), r0
+	tstb	stgm
+	bne	3f
 	movb	CSBKC(r0), (r1)
 	movb	CSBKC+0400(r0), 0100(r1)
 	movb	CSBKC+01000(r0), 0200(r1)
@@ -364,6 +393,59 @@ dfst:	mov	r1, -(sp)
 	bne	1b
 	mov	(sp)+, r3
 	mov	(sp)+, r1
+	rts	pc
+3:	jsr	pc, cfs8
+	br	2b
+
+/ Список клеток для ti_present (рулон в кадровом прерывании: новые места спрайтов становятся
+/ видны вместе с регистром смещения, а в прерывании — только запись в ОЗУ экрана). Записи словами:
+/ адрес клетки и символ (8 строк из CSBKC); адрес + 0100000, n и n байт (с переходом за 077777,
+/ выравнивание); 0 — конец. Места нет — клетка сразу на экран
+STGE = _stg + STGN - 2			/ место под 0 в конце
+
+/ void stage_dirty(uint8_t v): draw_dirty в список
+_stage_dirty:
+	mov	$_stg, stgp
+	movb	$1, stgm
+	mov	2(sp), -(sp)
+	jsr	pc, _draw_dirty
+	tst	(sp)+
+	clrb	stgm
+	clr	@stgp
+	movb	$1, _stgf
+	rts	pc
+
+/ как cfast8 (r0 — символ, r1 — экран); портит r0, r1
+cfs8:	mov	r2, -(sp)
+	mov	stgp, r2
+	cmp	r2, $STGE-4
+	bhi	9f
+	mov	r1, (r2)+
+	mov	r0, (r2)+
+	mov	r2, stgp
+	mov	(sp)+, r2
+	rts	pc
+9:	mov	(sp)+, r2
+	jmp	cfast8
+
+/ строки l0..l0+nl-1 буфера cslow — в список (r1 — экран); места нет — C. Портит r0, r2, r3
+sbuf:	mov	stgp, r2
+	cmp	r2, $STGE-014
+	bhi	9f
+	add	$0100000, r1
+	mov	r1, (r2)+
+	mov	nl, r3
+	movb	r3, (r2)+
+	mov	$buf, r0
+	add	l0, r0
+1:	movb	(r0)+, (r2)+
+	sob	r3, 1b
+	inc	r2
+	bic	$1, r2
+	mov	r2, stgp
+	clc
+	rts	pc
+9:	sec
 	rts	pc
 
 / void draw_full(uint8_t v, uint8_t j0, uint8_t n): столбцы j0..j0+n-1 поля без спрайтов
@@ -543,8 +625,11 @@ _do_roll:
 	tstb	016(sp)
 	beq	1f
 	movb	$1, _rpost
+	movb	$1, lbm
 	br	2f
-1:	jsr	pc, _ti_present
+1:	clrb	_stgf
+	clrb	_lbf
+	jsr	pc, _ti_present
 2:
 	tst	rdy			/ открывшиеся строки поля r4..rsb
 	bmi	8f
@@ -554,7 +639,7 @@ _do_roll:
 	bge	81f
 	mov	$010, r4
 81:	mov	$0300, rsb
-	br	9f
+	br	90f
 8:	mov	$010, r4
 	mov	$7, r0
 	sub	rdy, r0
@@ -562,6 +647,16 @@ _do_roll:
 	ble	82f
 	mov	$0300, r0
 82:	mov	r0, rsb
+90:	mov	r4, lbs			/ для lb: первая строка, их число и место на экране после рулона
+	mov	rsb, r0
+	sub	r4, r0
+	inc	r0
+	mov	r0, _lbn
+	mov	r4, r0
+	add	$YOFF, r0
+	add	rr1, r0
+	jsr	pc, lad
+	mov	r0, _lbd
 9:	mov	r4, r0
 	sub	$010, r0
 	add	dv, r0
@@ -583,7 +678,11 @@ _do_roll:
 	jsr	pc, rowpart
 	cmp	r4, rsb
 	ble	9b
-	mov	(sp)+, r5
+	tstb	lbm
+	beq	3f
+	clrb	lbm
+	movb	$1, _lbf
+3:	mov	(sp)+, r5
 	mov	(sp)+, r4
 	mov	(sp)+, r3
 	mov	(sp)+, r2
@@ -591,10 +690,11 @@ _do_roll:
 
 
 / void ti_present(void): рулон rr0 -> rr1 (rdy) — регистр смещения (защёлкнется в строке 280),
-/ ушедший верх поля, строка состояния на место (развёртка 195..234: копируются только непустые
-/ слова её строк — st_lo, st_n по строкам текста, их считает draw_status; повтор строки ANTIC 7 не
-/ копируется), разделитель 193, 194 и ушедший низ строки состояния — нулями. r2-r5 не сохраняет:
-/ их сохраняют do_roll и кадровое прерывание
+/ ушедший верх поля, клетки кадра из списка stage_dirty (до прихода луча на поле), строка состояния
+/ на место (развёртка 195..234: копируются только непустые слова её строк — st_lo, st_n по строкам
+/ текста, их считает draw_status; повтор строки ANTIC 7 не копируется), разделитель 193, 194 и
+/ ушедший низ строки состояния — нулями. r2-r5 не сохраняет: их сохраняют do_roll и кадровое
+/ прерывание
 _ti_present:
 	mov	rr1, r0
 	add	$0330, r0
@@ -610,8 +710,53 @@ _ti_present:
 	inc	r5
 	cmp	r5, $010
 	blt	2b
-3:
-	mov	$047, r0		/ строки состояния: dy > 0 — снизу вверх, dy < 0 — сверху вниз
+3:	jsr	pc, _lb_out		/ открывшиеся строки (ядро)
+	tstb	_stgf			/ клетки из списка stage_dirty
+	beq	30f
+	clrb	_stgf
+	mov	$_stg, r5
+21:	mov	(r5)+, r1
+	beq	30f
+	bmi	23f
+	mov	(r5)+, r0		/ символ
+	movb	CSBKC(r0), (r1)
+	movb	CSBKC+0400(r0), 0100(r1)
+	movb	CSBKC+01000(r0), 0200(r1)
+	movb	CSBKC+01400(r0), 0300(r1)
+	movb	CSBKC+02000(r0), 0400(r1)
+	movb	CSBKC+02400(r0), 0500(r1)
+	movb	CSBKC+03000(r0), 0600(r1)
+	movb	CSBKC+03400(r0), 0700(r1)
+	br	21b
+23:	add	$0100000, r1		/ n байт
+	movb	(r5)+, r2
+	cmp	r2, $010
+	bne	26f
+	cmp	r1, $077077		/ 8 строк без перехода за 077777 — без проверок
+	bhi	26f
+	movb	(r5)+, (r1)
+	movb	(r5)+, 0100(r1)
+	movb	(r5)+, 0200(r1)
+	movb	(r5)+, 0300(r1)
+	movb	(r5)+, 0400(r1)
+	movb	(r5)+, 0500(r1)
+	movb	(r5)+, 0600(r1)
+	movb	(r5)+, 0700(r1)
+	inc	r5
+	br	21b
+26:	movb	(r5)+, (r1)
+	add	$0100, r1
+	bpl	27f
+	sub	$040000, r1
+27:	sob	r2, 26b
+	inc	r5
+	bic	$1, r5
+	br	21b
+30:
+	tst	rdy			/ dy < 0: разделитель был полем — сразу (до прихода луча)
+	bpl	31f
+	jsr	pc, sep
+31:	mov	$047, r0		/ строки состояния: dy > 0 — снизу вверх, dy < 0 — сверху вниз
 	mov	$-0100, rstep
 	tst	rdy
 	bpl	1f
@@ -668,12 +813,17 @@ _ti_present:
 	inc	r5
 	cmp	r5, r4
 	blt	11b
-12:	mov	$0301, r0		/ разделитель 193, 194
+12:	tst	rdy			/ dy > 0: разделитель был строкой состояния — после её переноса
+	bmi	13f
+	jsr	pc, sep
+13:	mov	rr1, _sroll
+	rts	pc
+
+/ разделитель 193, 194
+sep:	mov	$0301, r0
 	jsr	pc, vac
 	mov	$0302, r0
-	jsr	pc, vac
-	mov	rr1, _sroll
-	rts	pc
+	jmp	vac
 
 / r0 — строка развёртки + YOFF + рулон -> адрес её байта 8
 lad:	bic	$0177400, r0
@@ -1108,7 +1258,7 @@ _anim_dirty:
 	bic	$0177400, rset+2	/ только строки 0..23
 	mov	_wantp, r2		/ строка want
 	mov	$_dirty, r5
-	mov	$acol, aptr
+	mov	$_acol, aptr
 	clr	r4			/ номер строки
 10:	mov	rset, r0
 	bis	rset+2, r0
@@ -1150,11 +1300,11 @@ _anim_dirty:
 	bcc	19f
 	mov	r5, r0
 	sub	$_dirty, r0		/ 6 * строка
-	cmp	_amask(r0), asnap(r0)
+	cmp	_amask(r0), _asnap(r0)
 	bne	30f
-	cmp	_amask+2(r0), asnap+2(r0)
+	cmp	_amask+2(r0), _asnap+2(r0)
 	bne	30f
-	cmp	_amask+4(r0), asnap+4(r0)
+	cmp	_amask+4(r0), _asnap+4(r0)
 	bne	30f
 	movb	acnt(r4), r3		/ 0 — не построен, n + 1 — n столбцов, -1 — много
 	beq	30f
@@ -1187,9 +1337,9 @@ _anim_dirty:
 30:	mov	r5, r3			/ столбцы строки заново
 	sub	$_dirty, r3
 	add	$_amask, r3
-	mov	(r3), asnap(r0)
-	mov	2(r3), asnap+2(r0)
-	mov	4(r3), asnap+4(r0)
+	mov	(r3), _asnap(r0)
+	mov	2(r3), _asnap+2(r0)
+	mov	4(r3), _asnap+4(r0)
 	mov	r4, ai
 	mov	aptr, r1
 	mov	r1, ast
@@ -1301,12 +1451,8 @@ cinf:				/ столбец -> байт строки dirty, разряд
 	.byte	5, 1, 5, 2, 5, 4, 5, 010, 5, 020, 5, 040, 5, 0100, 5, 0200
 
 	.bss
-_asnap:
-asnap:	.=.+0220			/ anim_dirty: amask, по которому построены строки acol
 _acnt:
 acnt:	.=.+030
-_acol:
-acol:	.=.+0360
 chg:	.=.+0200
 ast:	.=.+2
 alim:	.=.+2
@@ -1354,6 +1500,10 @@ gres:	.=.+2
 anyg:	.=.+2
 pend:	.=.+020			/ словами
 buf:	.=.+010
+stgp:	.=.+2
+lbs:	.=.+2
+stgm:	.=.+1			/ stage_dirty: клетки — в список
+lbm:	.=.+1			/ do_roll: открывшиеся строки — в lb
 rmask:	.=.+1
 rjl:	.=.+1
 rjh:	.=.+1

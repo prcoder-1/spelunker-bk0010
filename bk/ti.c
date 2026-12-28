@@ -297,12 +297,12 @@ static void track_move(uint8_t light)
 /* рулон: поле на dy строк вверх (dy < 0 — вниз); строка состояния остаётся на месте; async —
    регистр смещения и строку состояния в кадровом прерывании (TI->present) */
 void do_roll(int16_t dy, uint8_t v, uint8_t async);   /* tiasm.s */
+void stage_dirty(uint8_t v);        /* tiasm.s: draw_dirty в список — его выводит TI->present */
 
-/* прошлый рулон показан (TI->present в кадровом прерывании); дальше прерывание его не делает */
+/* прошлый рулон показан (TI->present в кадровом прерывании) */
 static void rp_wait(void)
 {
     while (rpend) ;
-    tisafe = 0;
 }
 
 /* переход на БК-0011М: сдвинутая копия поля — в другую экранную страницу (подготовить её
@@ -341,7 +341,6 @@ void ti_frame(uint8_t draw)
 {
     uint8_t v = VFINE & 7;
     uint8_t scr = SCROLLING;        /* логика стоит: без столкновений; спрайты — в первом выводе */
-    tisafe = 1;                     /* до rp_wait прошлый рулон может показать прерывание */
     if (scr) rp_wait();             /* переход: смена экранных страниц */
 
     if (rflags & RF_CHARS)
@@ -366,6 +365,7 @@ void ti_frame(uint8_t draw)
     }
 
     uint8_t mode = 0;               /* 1 — рулон на dy строк, 2 — ещё и сдвиг на dx столбцов */
+    uint8_t async = 0;              /* рулон и клетки — в кадровом прерывании */
     int16_t dx = 0, dy = 0;
     if (!(rflags & RF_FULL))
     {
@@ -420,6 +420,7 @@ void ti_frame(uint8_t draw)
         find_anim();
     }
 
+    rp_wait();                      /* список клеток прошлого кадра выведен: глифы и экран свободны */
     uint8_t anyg = glyph_diff(gdb), to2 = 0;
 
     if (rflags & RF_FULL)
@@ -439,9 +440,8 @@ void ti_frame(uint8_t draw)
     {
         if (dy)
         {
-            uint8_t async = 0;
 #if !defined(TESTMODE) && !defined(DIAG)  /* проверка сборок сверяет экран в начале кадра; DIAG — без своего стека */
-            if (is_bk11 && !scr && dy >= -2 && dy <= 2) async = 1;
+            if (is_bk11 && mode == 1 && !scr && dy >= -2 && dy <= 2) async = 1;   /* сдвиг столбцов (hshift) — сразу */
 #endif
             rp_wait();
             do_roll(dy, v, async);
@@ -470,7 +470,8 @@ void ti_frame(uint8_t draw)
     acc_k = 0;
     acc_ok = 1;
     drawn_v = v;
-    draw_dirty(v);
+    if (async) stage_dirty(v);      /* новые места спрайтов видны вместе с рулоном */
+    else draw_dirty(v);
     if (to2) scr_show();
     for (uint8_t n = 0; n < NSPR; ++n) sp_old[n] = sp[n];
     nosum = mode;

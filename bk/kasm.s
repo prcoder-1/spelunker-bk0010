@@ -4,7 +4,8 @@
 	.globl	_map_rd, _map_wr, _map_wr3, _fetch, _fshift, _dlkey, _rowtab
 	.globl	_cur_code, _rhook, _frow, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
 	.globl	_dirty, _drow, _amask, _arow, _avis, _crows, _wgen
-	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tisafe, _tiksp
+	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tiksp
+	.globl	_lb_out, _lb, _lbf, _lbn, _lbd
 	.globl	_sound_out, _snd_dyn, _pokey, _cur_page, _page, _zp
 
 / zp Atari — в сегменте 7 страницы PG_GAME (ОЗУ СМК), видна при включённой PG_GAME; TI видит
@@ -279,7 +280,8 @@ _sound_out:
 
 / кадровое прерывание БК-0011М (вектор 0100, строка развёртки 256): счёт кадров и отложенный рулон
 / TI->present — в гашении, до защёлки смещения (строка 280). Не в коде, включающем страницы
-/ (cur_code ещё не тот), а на стеке TI или HI (выше 0100000) — только при tisafe, на стеке ядра под tiksp
+/ (cur_code ещё не тот); со стека TI или HI (выше 0100000) — на стеке ядра под tiksp: TI при
+/ rpend ещё не дошёл до rp_wait, HI видео и состояние TI не трогает
 TICODE = 060 | 02001			/ PG_TITLE = 9
 _vsync:	incb	_vcnt
 	tstb	_rpend
@@ -294,8 +296,6 @@ _vsync:	incb	_vcnt
 	blos	9f
 3:	cmp	sp, $0100000
 	blo	4f
-	tstb	_tisafe			/ стек TI или HI (в ОЗУ СМК): на стек ядра под tiksp
-	beq	9f
 	mov	sp, hsp
 	mov	_tiksp, sp
 	jsr	pc, 5f
@@ -325,6 +325,25 @@ _vsync:	incb	_vcnt
 	mov	(sp)+, r1
 	mov	(sp)+, r0
 	rts	pc
+
+/ void lb_out(void) (TI->present): строки lb (tiasm.s) — на экран. Портит r0, r1, r3, r4
+_lb_out:
+	tstb	_lbf
+	beq	3f
+	clrb	_lbf
+	mov	_lbd, r0
+	mov	$_lb+010, r4
+	mov	_lbn, r3
+1:	mov	r4, r1
+	.rept	030
+	mov	(r1)+, (r0)+
+	.endr
+	add	$020, r0
+	bpl	4f
+	sub	$040000, r0
+4:	add	$0100, r4
+	sob	r3, 1b
+3:	rts	pc
 
 	.data
 slast:	.word	-1, -1, -1, -1, -1	/ pokey прошлого перевода (sound_out)

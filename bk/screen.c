@@ -20,8 +20,14 @@ uint16_t sroll;                 /* рулон, при котором нарис�
 volatile uint8_t vcnt;          /* кадровые прерывания (БК-0011М, kasm.s) */
 volatile uint8_t rpend;         /* рулон ждёт кадрового прерывания (TI->present) */
 uint8_t rpost;                  /* TI: рулон отложен — rpend после вывода */
-volatile uint8_t tisafe;        /* TI сейчас не мешает TI->present из прерывания */
 uint16_t tiksp;                 /* стек ядра при входе в TI */
+uint16_t acol[120];             /* TI anim_dirty: столбцы анимированных клеток строк */
+uint8_t asnap[144] __attribute__((aligned(2)));   /* TI anim_dirty: amask, по которому построены строки acol */
+uint16_t stg[0500 / 2];         /* TI stage_dirty: клетки для TI->present (STGN в tiasm.s; больше — не успеть до строки состояния) */
+uint8_t stgf;                   /* список stg ждёт TI->present */
+uint8_t lb[0200] __attribute__((aligned(2)));   /* TI do_roll: открывшиеся строки поля (до 2) при отложенном рулоне */
+uint8_t lbf;                    /* lb ждёт TI->present */
+uint16_t lbn, lbd;              /* строк в lb; адрес байта 8 первой на экране */
 uint8_t drow[24], arow[24];     /* в строке есть биты dirty / amask */
 uint8_t stat_part;              /* какая часть stat_txt обновлена: строка 0..3, 4 — вся */
 uint8_t rflags;                 /* RF_* */

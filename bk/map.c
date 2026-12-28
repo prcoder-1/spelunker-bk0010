@@ -18,6 +18,13 @@ uint8_t wgen;      /* растёт при каждой смене want (fetch, r
 /* map_rd, map_wr — kasm.s, img_ptr — hiasm.s */
 uint8_t map4000;
 
+#ifndef HOST
+/* rd, wr — только при видимой странице 2: таблица блоков образа — img_w оверлея HI (ставит hi_init) */
+const uint16_t *imgw;
+#undef M
+#define M(a) (*(uint8_t *)(imgw[((uint16_t)((a) << 2) >> 8) - 0x10] + ((a) & 63)))
+#endif
+
 uint8_t rd(uint16_t a)
 {
     if (a >= 0x9B00)

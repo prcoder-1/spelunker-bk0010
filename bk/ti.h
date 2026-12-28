@@ -40,6 +40,5 @@ extern uint16_t sroll;          /**< рулон, при котором нари�
 extern volatile uint8_t vcnt;   /**< кадровые прерывания (БК-0011М) */
 extern volatile uint8_t rpend;  /**< рулон ждёт кадрового прерывания */
 extern uint8_t rpost;           /**< (TI) рулон отложен до кадрового прерывания */
-extern volatile uint8_t tisafe; /**< (TI) прерывание может выполнить TI->present */
 extern uint8_t stat_part;       /**< обновлённая часть stat_txt: строка 0..3, 4 — вся */
 extern uint8_t stat_txt[168];
