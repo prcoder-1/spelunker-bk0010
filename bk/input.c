@@ -123,14 +123,14 @@ void input_frame(void)
         fresh = 1;
         uint8_t c = kcode, c7 = c & 0177, arrow = 1;
         switch (c7)
-        {
-        case 010: kdir = 4; break;    /* влево */
-        case 031: kdir = 8; break;    /* вправо */
+        {   /* прыжок от ↑ — пока она последняя: ↑, затем ← на верёвке — не прыжок с неё */
+        case 010: kdir = 4; kjump = 0; break;    /* влево */
+        case 031: kdir = 8; kjump = 0; break;    /* вправо */
         case 032:                     /* вверх: и прыжок на месте, кроме лифта уровня 1 */
             kdir = 1;
             if ((uint8_t)(PROBE_C - 0x43) >= 2) kjump = JUMP_FRAMES;
             break;
-        case 033: kdir = 2; break;    /* вниз */
+        case 033: kdir = 2; kjump = 0; break;    /* вниз */
         default:
         {
             arrow = 0;

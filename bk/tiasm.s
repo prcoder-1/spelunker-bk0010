@@ -450,6 +450,7 @@ sbuf:	mov	stgp, r2
 
 / void draw_full(uint8_t v, uint8_t j0, uint8_t n): столбцы j0..j0+n-1 поля без спрайтов
 _draw_full:
+	clrb	lbm			/ «СТОП» посреди do_roll мог оставить
 	mov	r2, -(sp)
 	mov	r3, -(sp)
 	mov	r4, -(sp)

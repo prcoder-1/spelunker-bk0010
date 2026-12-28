@@ -184,7 +184,8 @@ void main()
    и держит его, пока «СТОП» нажата: страницу включать, пока не станет видна таблица HI */
 void stop_restart(void)
 {
-    rpend = 0;
+    extern uint8_t stgf, lbf;   /* screen.c */
+    rpend = rpost = stgf = lbf = 0;   /* «СТОП» посреди TI->frame: отложенный рулон — к старому экрану */
     do page(PG_GAME); while (*(volatile uint16_t *)0120000 != hi_sig);
     if (is_bk11)    /* прерванный вывод мог оставить в окне 040000 другую экранную страницу */
     {
@@ -232,8 +233,8 @@ static void game_loop(void)
 #endif
             render_frame(draw);
             HI->dli();
-            sound_out();
             late = frame_end();
+            sound_out();    /* на границе кадра: шаги звука ровно через 20 мс, как бы ни шёл вывод */
         }
         sound_off();
     }
