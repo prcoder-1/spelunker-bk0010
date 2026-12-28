@@ -65,6 +65,30 @@ void render_frame(uint8_t draw)
 }
 
 /* --------------------------------------- для TI (ti.c track_move): в окне TI нет места */
+/* сдвиг окна карты от o к lms: строки на k (новая строка i — старая i + k), столбцы на
+   результат (|dx| < 48); 0x7FFF (NOSHIFT в ti.c) — не сдвиг */
+int16_t lms_shift(const uint16_t *o, int8_t *pk)
+{
+    static const int8_t ks[7] = { 0, 1, -1, 2, -2, 3, -3 };
+    for (uint8_t t = 0; t < 7; ++t)
+    {
+        int16_t k = ks[t];
+        uint8_t i0 = 0, i1 = 24;
+        if (k < 0) i0 = (uint8_t)-k;
+        else i1 = (uint8_t)(24 - k);
+        const uint16_t *q = o + k;
+        int16_t d = (int16_t)(lms[i0] - q[i0]);
+        if (d <= -48 || d >= 48) continue;
+        uint8_t i = (uint8_t)(i0 + 1);
+        for (; i < i1; ++i)
+            if ((int16_t)(lms[i] - q[i]) != d) break;
+        if (i < i1) continue;
+        *pk = (int8_t)k;
+        return d;
+    }
+    return 0x7FFF;
+}
+
 static const uint8_t row6[24] = { 0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 138 };
 
 /* m, r — маска (24 строки по 6 байт) и флаги её строк: новая строка i — старая i + k */

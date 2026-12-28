@@ -4,6 +4,49 @@
 #include "ti.h"
 #endif
 
+#ifndef HOST
+/* память Atari по адресу для логики (только из HI: образ — по img_w оверлея) */
+extern const uint16_t img_w[];
+#define MW(a) (*(uint8_t *)(img_w[((uint16_t)((a) << 2) >> 8) - 0x10] + ((a) & 63)))
+
+uint8_t rd(uint16_t a)
+{
+    if (a >= 0x9B00)
+    {
+        if (a < 0xA000) return pm[a - 0x9B00];
+        return 0;               /* ПЗУ ОС: взрыв в $0000 при победе читает $FFFD */
+    }
+    if (a >= 0x9A00) return 0;
+    if (a >= 0x4000) return map_rd(a);
+    if (a >= 0x3C00) return cs[a - 0x3C00];
+    if (a < 0x100) return zp[a];
+    return MW(a);
+}
+
+void wr(uint16_t a, uint8_t v)
+{
+    if (a >= 0x9B00)
+    {
+        if (a < 0xA000)
+        {
+            pm[a - 0x9B00] = v;
+            ++pmgen[0];
+            ++pmgen[1];
+        }
+    }
+    else if (a >= 0x9A00) return;
+    else if (a >= 0x4000) map_wr(a, v);
+    else if (a >= 0x3C00)
+    {
+        cs[a - 0x3C00] = v;
+        cs_touch((uint8_t)((a - 0x3C00) >> 3), 1);
+        ++cs_gen;
+    }
+    else if (a < 0x100) zp[a] = v;
+    else MW(a) = v;
+}
+#endif
+
 uint8_t bcd_add(uint8_t a, uint8_t b, uint8_t *c)
 {
     uint8_t lo = (uint8_t)((a & 15) + (b & 15) + *c);

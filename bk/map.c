@@ -18,27 +18,6 @@ uint8_t wgen;      /* растёт при каждой смене want (fetch, r
 /* map_rd, map_wr — kasm.s, img_ptr — hiasm.s */
 uint8_t map4000;
 
-#ifndef HOST
-/* rd, wr — только при видимой странице 2: таблица блоков образа — img_w оверлея HI (ставит hi_init) */
-const uint16_t *imgw;
-#undef M
-#define M(a) (*(uint8_t *)(imgw[((uint16_t)((a) << 2) >> 8) - 0x10] + ((a) & 63)))
-#endif
-
-uint8_t rd(uint16_t a)
-{
-    if (a >= 0x9B00)
-    {
-        if (a < 0xA000) return pm[a - 0x9B00];
-        return 0;               /* ПЗУ ОС: взрыв в $0000 при победе читает $FFFD */
-    }
-    if (a >= 0x9A00) return 0;
-    if (a >= 0x4000) return map_rd(a);
-    if (a >= 0x3C00) return cs[a - 0x3C00];
-    if (a < 0x100) return zp[a];
-    return M(a);
-}
-
 uint8_t csd_coll[16] __attribute__((aligned(2))), csd_draw[16] __attribute__((aligned(2)));   /* tiasm.s — словами */
 
 void cs_touch(uint8_t c0, uint8_t n)
@@ -50,29 +29,6 @@ void cs_touch(uint8_t c0, uint8_t n)
         csd_coll[k] |= b;
         csd_draw[k] |= b;
     }
-}
-
-void wr(uint16_t a, uint8_t v)
-{
-    if (a >= 0x9B00)
-    {
-        if (a < 0xA000)
-        {
-            pm[a - 0x9B00] = v;
-            ++pmgen[0];
-            ++pmgen[1];
-        }
-    }
-    else if (a >= 0x9A00) return;
-    else if (a >= 0x4000) map_wr(a, v);
-    else if (a >= 0x3C00)
-    {
-        cs[a - 0x3C00] = v;
-        cs_touch((uint8_t)((a - 0x3C00) >> 3), 1);
-        ++cs_gen;
-    }
-    else if (a < 0x100) zp[a] = v;
-    else M(a) = v;
 }
 
 void hitclr(void)

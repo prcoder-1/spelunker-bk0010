@@ -220,30 +220,8 @@ static void draw_status(void)
 }
 
 /* ------------------------------------------------------------------- кадр */
-/* сдвиг окна карты от o к lms: строки на k (новая строка i — старая i + k), столбцы на
-   результат (|dx| < 48); NOSHIFT — не сдвиг */
 constexpr int16_t NOSHIFT = 0x7FFF;
-static int16_t lms_shift(const uint16_t *o, int8_t *pk)
-{
-    static const int8_t ks[7] = { 0, 1, -1, 2, -2, 3, -3 };
-    for (uint8_t t = 0; t < 7; ++t)
-    {
-        int16_t k = ks[t];
-        uint8_t i0 = 0, i1 = 24;
-        if (k < 0) i0 = (uint8_t)-k;
-        else i1 = (uint8_t)(24 - k);
-        const uint16_t *q = o + k;
-        int16_t d = (int16_t)(lms[i0] - q[i0]);
-        if (d <= -48 || d >= 48) continue;
-        uint8_t i = (uint8_t)(i0 + 1);
-        for (; i < i1; ++i)
-            if ((int16_t)(lms[i] - q[i]) != d) break;
-        if (i < i1) continue;
-        *pk = (int8_t)k;
-        return d;
-    }
-    return NOSHIFT;
-}
+int16_t lms_shift(const uint16_t *o, int8_t *pk);   /* screen.c (ядро): в окне TI нет места */
 
 /* строки битовой карты (6 байт) и их признаков: новая строка i — старая i + k, новые — нули */
 void rows_move(uint8_t *m, uint8_t *r, int8_t k);   /* screen.c (ядро): раз на строку прокрутки */
@@ -438,6 +416,7 @@ void ti_frame(uint8_t draw)
     }
     else
     {
+        if (mode == 2 && !(scr && is_bk11)) hshift(dx, 0); /* до рулона: открывшиеся при нём строки уже на месте */
         if (dy)
         {
 #if !defined(TESTMODE) && !defined(DIAG)  /* проверка сборок сверяет экран в начале кадра; DIAG — без своего стека */
@@ -448,9 +427,12 @@ void ti_frame(uint8_t draw)
         }
         if (mode == 2)
         {
-            if (scr) to2 = scr_to2();
-            hshift(dx, to2);
-            if (to2) scr_swap();
+            if (scr) to2 = scr_to2();   /* scr_prep — по _roll после рулона */
+            if (to2)
+            {
+                hshift(dx, 1);
+                scr_swap();
+            }
             mark_cols(dx);
         }
         if (!(scr & tr_on))
