@@ -5,7 +5,11 @@
 	.globl	_cur_code, _rhook, _frow, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
 	.globl	_dirty, _drow, _amask, _arow, _avis, _crows, _wgen
 	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tisafe, _tiksp
-	.globl	_sound_out, _snd_dyn, _pokey, _cur_page, _page
+	.globl	_sound_out, _snd_dyn, _pokey, _cur_page, _page, _zp
+
+/ zp Atari — в сегменте 7 страницы PG_GAME (ОЗУ СМК), видна при включённой PG_GAME; TI видит
+/ зеркало zk (HI->rprep). В странице PG_PIC тот же адрес — своя копия заставки (сегмент 7 свободен)
+_zp = 0176000
 
 / код 0177130 страницы n в режиме Std10 (как PCODE в smk.h)
 PCA = 060 | 02000 | 4			/ PG_MAPA = 3
@@ -57,9 +61,15 @@ _map_wr:
 	jmp	@_rhook			/ render_mapwr (оверлей HI: map_wr зовут только из него)
 
 / void map_wr3(uint16_t a, uint8_t v0, uint8_t v1, uint8_t v2): три клетки a..a+2 одной строки
-/ (не $4000, одна страница) — за одно включение страницы карты
+/ (не $4000, одна страница) — за одно включение страницы карты. Аргументы — в регистры до
+/ включения: стек HI (сегмент 7 страницы PG_GAME) при включённой карте не виден
 _map_wr3:
-	mov	2(sp), r0
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	6(sp), r0
+	movb	010(sp), r1
+	movb	012(sp), r2
+	movb	014(sp), r3
 	mov	$06, @$0177130
 	cmp	r0, $0100000
 	bhis	1f
@@ -70,14 +80,12 @@ _map_wr3:
 1:	mov	$PCB, @$0177130
 	mov	$0, @$0177130
 	add	$020000, r0
-2:	movb	4(sp), (r0)+
-	movb	6(sp), (r0)+
-	movb	010(sp), (r0)
+2:	movb	r1, (r0)+
+	movb	r2, (r0)+
+	movb	r3, (r0)
 	mov	$06, @$0177130
 	mov	_cur_code, @$0177130
 	mov	$0, @$0177130
-	mov	r2, -(sp)
-	mov	r3, -(sp)
 	mov	6(sp), r2		/ a
 	mov	sp, r3
 	add	$010, r3		/ v0
@@ -271,29 +279,29 @@ _sound_out:
 
 / кадровое прерывание БК-0011М (вектор 0100, строка развёртки 256): счёт кадров и отложенный рулон
 / TI->present — в гашении, до защёлки смещения (строка 280). Не в коде, включающем страницы
-/ (cur_code ещё не тот), а в TI (её стек выше 0100000) — только при tisafe, на стеке ядра под tiksp
+/ (cur_code ещё не тот), а на стеке TI или HI (выше 0100000) — только при tisafe, на стеке ядра под tiksp
 TICODE = 060 | 02001			/ PG_TITLE = 9
 _vsync:	incb	_vcnt
 	tstb	_rpend
 	beq	9f
-	cmp	sp, $0100000
-	blo	1f
-	tstb	_tisafe
+	cmp	(sp), $pgs_beg		/ страницу включает сам прерванный код — рулон в другой раз
+	blo	2f
+	cmp	(sp), $pgs_end
+	blo	9f
+2:	cmp	(sp), $_smk_set
+	blo	3f
+	cmp	(sp), $smk_end
+	blos	9f
+3:	cmp	sp, $0100000
+	blo	4f
+	tstb	_tisafe			/ стек TI или HI (в ОЗУ СМК): на стек ядра под tiksp
 	beq	9f
 	mov	sp, hsp
 	mov	_tiksp, sp
 	jsr	pc, 5f
 	mov	hsp, sp
 9:	rti
-1:	cmp	(sp), $pgs_beg
-	blo	2f
-	cmp	(sp), $pgs_end
-	blo	9b
-2:	cmp	(sp), $_smk_set
-	blo	3f
-	cmp	(sp), $smk_end
-	blos	9b
-3:	jsr	pc, 5f
+4:	jsr	pc, 5f
 	rti
 5:	mov	r0, -(sp)
 	mov	r1, -(sp)

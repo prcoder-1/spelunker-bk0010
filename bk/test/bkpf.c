@@ -7,7 +7,7 @@
 #define PFTEST
 #include "../coll.c"
 
-uint8_t zp[256], pm[0x500], cs[0x400], csd_coll[16], csd_draw[16], coll[16], hposp[4], hposm[4], vscrol;
+uint8_t zk[0x39], pm[0x500], cs[0x400], csd_coll[16], csd_draw[16], coll[16], hposp[4], hposm[4], vscrol;
 uint8_t want[24 * 48 + 2 + 2 * 48];
 uint8_t *wantp = want;
 uint8_t wgen, pmgen[2];

@@ -299,6 +299,7 @@ void status_update(void)
 }
 #endif
 
+#ifdef HOST   /* на БК — hidisp.s */
 /* $0A5F: символы $2F/$30 */
 void anim_2f30(void)
 {
@@ -312,6 +313,7 @@ void anim_2f30(void)
     for (uint8_t y = 0; y < 8; ++y) d[y] = p[y];
     cs_touchk(0x2F, 2);
 }
+#endif
 
 /* $0F6A: у края экрана — начать горизонтальную прокрутку на 41 столбец */
 void hscroll_check(void)
@@ -383,6 +385,7 @@ void anim_0fc6(void)
     if ((FRAME & 3) == 0) anim_66();
 }
 
+#ifdef HOST   /* на БК — hidisp.s */
 /* $0FD3: символы $7B/$7C (DLI) */
 void anim_7b7c(void)
 {
@@ -399,6 +402,7 @@ void anim_7b7c(void)
         d2[x++] = v;
     }
 }
+#endif
 
 /* $1128: отскок от стены во время прыжка */
 static void jump_wall(void)

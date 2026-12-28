@@ -1,7 +1,8 @@
 / Столкновение спрайта с полем (оверлей TI): pf_hit из coll.c. Проверка против Си на самой
 / БК — test/bkpf.c (make -C test bkpf).
 	.globl	_pf_hit, _pf_hit1, _pf_cchk, _pf_csnap, _c1ok
-	.globl	_zp, _hposp, _wgen, _pmgen
+	.globl	_zk, _hposp, _wgen, _pmgen
+ZK = _zk - 0152			/ zp для TI: зеркало $6A..$A2 в ядре (HI->rprep)
 	.globl	_bsh, _wantp, _cs, _vscrol, _t2, _t12, _tany, _cflags, _csd_coll, _glyph_fl
 
 CK = 0176000				/ сегмент 7 страницы TI: символ -> байт csd_coll (ti_init)
@@ -263,7 +264,7 @@ gfl:	clr	r2
 _pf_hit1:
 	tstb	_c1ok
 	beq	1f
-	cmpb	_zp+0152, c1key
+	cmpb	ZK+0152, c1key
 	bne	1f
 	cmpb	_hposp+1, c1key+1
 	bne	1f
@@ -275,7 +276,7 @@ _pf_hit1:
 	bne	1f
 	movb	c1key+5, r0
 	rts	pc
-1:	movb	_zp+0152, c1key
+1:	movb	ZK+0152, c1key
 	movb	_hposp+1, c1key+1
 	movb	_vscrol, c1key+2
 	movb	_wgen, c1key+3

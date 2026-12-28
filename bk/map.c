@@ -2,11 +2,12 @@
 #include "plat.h"
 
 /* выравнивание: копируются словами */
-uint8_t zp[256] __attribute__((aligned(2)));
+uint8_t zk[0x39] __attribute__((aligned(2)));   /* zp $6A..$A2 для TI (atari.h, ZK) */
 uint8_t pm[0x500] __attribute__((aligned(2)));
 uint8_t cs[0x400] __attribute__((aligned(2)));
 uint8_t coll[16] __attribute__((aligned(2)));
-uint8_t hposp[4], hposm[4], colpm[4], vscrol, porta, trig0;
+uint8_t hposp[4] __attribute__((aligned(2))), hposm[4] __attribute__((aligned(2)));   /* game_dli — словами */
+uint8_t colpm[4], vscrol, porta, trig0;
 uint8_t pokey[9] __attribute__((aligned(2)));   /* sound_out сверяет словами */
 uint8_t restart;
 uint8_t cs_gen;

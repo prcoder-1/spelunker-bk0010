@@ -1,7 +1,8 @@
 / Спрайты кадра (оверлей TI): окна P/M -> sp[] (ti.c struct spr), sdt в порядке наложения,
 / строки поля со спрайтами (rspr, rjlo, rjhi), отметки клеток под спрайтами в dirty.
 	.globl	_spr_all, _mark_spr, _mark_span
-	.globl	_sp, _sdt, _mdat, _rspr, _rjlo, _rjhi, _dirty, _drow, _zp, _pm, _hposp, _hposm, _colpm
+	.globl	_sp, _sdt, _mdat, _rspr, _rjlo, _rjhi, _dirty, _drow, _zk, _pm, _hposp, _hposm, _colpm
+ZK = _zk - 0152			/ zp для TI: зеркало $6A..$A2 в ядре (HI->rprep)
 
 / struct spr
 SP_Y0 = 0
@@ -440,12 +441,12 @@ mspan:	movb	$1, _drow(r0)
 
 	.data
 / окна спрайтов: адрес top, len, адрес HPOS, ширина, данные a, пара (b = a + 0400), ~маска | $FF00
-sprp:	.word	_zp+0152, 031, _hposp, 010, _pm+0400, 1, 0177400
-	.word	_zp+0154, 026, _hposp+2, 010, _pm+01400, 0, 0177400
-	.word	_zp+0155, 032, _hposp+3, 010, _pm+02000, 0, 0177400
-	.word	_zp+0240, 014, _hposm+1, 2, _pm, 0, 0177763
-	.word	_zp+0241, 014, _hposm+2, 2, _pm, 0, 0177717
-	.word	_zp+0242, 014, _hposm+3, 2, _pm, 0, 0177477
+sprp:	.word	ZK+0152, 031, _hposp, 010, _pm+0400, 1, 0177400
+	.word	ZK+0154, 026, _hposp+2, 010, _pm+01400, 0, 0177400
+	.word	ZK+0155, 032, _hposp+3, 010, _pm+02000, 0, 0177400
+	.word	ZK+0240, 014, _hposm+1, 2, _pm, 0, 0177763
+	.word	ZK+0241, 014, _hposm+2, 2, _pm, 0, 0177717
+	.word	ZK+0242, 014, _hposm+3, 2, _pm, 0, 0177477
 / sdt по порядку наложения (M3, P3, M2, P2, M1, P0+P1): смещение sp[n], разряд, ~заливка, вид,
 / данные (слово), сдвиг байта ракеты к разрядам 7..6
 sdtab:	.byte	050, 040, 0252, 3

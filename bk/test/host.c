@@ -42,7 +42,12 @@ uint8_t bkmem[65536];
 
 static uint8_t *img_p(uint16_t a)
 {
-    if (a < 0x400 || a >= 0x3C00 || img_at[(a >> 6) - 0x10] == 0) { fprintf(stderr, "img %04X\n", a); abort(); }
+    unsigned b = (a >> 6) - 0x10;
+    if (a < 0x400 || a >= 0x3C00 || img_at[b] == 0 || (a & 63) < img_lo[b] || (a & 63) > img_hi[b])
+    {
+        fprintf(stderr, "img %04X\n", a);
+        abort();
+    }
     return &M(a);
 }
 
@@ -393,7 +398,7 @@ int main(int argc, char **argv)
         fwrite(cs, 1, sizeof cs, o);
         fwrite(map, 1, sizeof map, o);
         for (int b = 0; b < 224; ++b)
-            if (img_at[b]) fwrite(bkmem + img_at[b], 1, 64, o);
+            if (img_at[b]) fwrite(bkmem + img_at[b] + img_lo[b], 1, img_hi[b] - img_lo[b] + 1, o);
     }
     return 0;
 }

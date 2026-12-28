@@ -18,7 +18,7 @@ run: host
 # pf_hit (pfhit.s) против Си-образца на самой БК: make -C test bkpf -> bkpf.bin,
 # в эмуляторе (bk10) bk_load bkpf.bin; прогон кончается на HALT, итог — pft[] (nm bkpf.out)
 BKOPT=-std=gnu23 -fomit-frame-pointer -msoft-float -nostdlib -m10 -m1801vm1 -Os -mlra \
-	-fno-reorder-blocks -fno-caller-saves -fno-if-conversion -I.. -I$(HOME)/xgcc/include -DSMK
+	-fno-reorder-blocks -fno-caller-saves -fno-if-conversion -I.. -I$(HOME)/xgcc/include -DSMK -DZK
 BKLIB=$(shell pdp11-aout-gcc -m10 -m1801vm1 -msoft-float -Os -mlra -print-libgcc-file-name)
 BKASM=crt0 memory helpers div
 .PHONY: bkpf run clean

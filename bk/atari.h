@@ -8,7 +8,12 @@
 #include "gen/img.h"
 
 /* ----------------------------------------------------------- нулевая страница */
+#ifdef ZK       /* оверлей TI: zp (страница PG_GAME) не видна — зеркало полей $6A..$A2 в ядре (HI->rprep) */
+extern uint8_t zk[0x39];
+#define zp (zk - 0x6A)
+#else
 extern uint8_t zp[256];
+#endif
 /* скрыть значение от оптимизатора: иначе сумму сдвигов и шаг указателя в цикле gcc сворачивает в __mulhi3 */
 #define OPAQUE(x) __asm__("" : "+r"(x))
 #define ZW(a) ((uint16_t)(zp[a] | ((uint16_t)zp[(a) + 1] << 8)))
@@ -174,6 +179,14 @@ void hitclr(void);
 void load_overlay(uint8_t n);       /* HS_LoadOverlay: карта n и набор символов */
 void level_screen(uint8_t wait);    /* экран DL_343E; wait — ждать 256 кадров */
 void victory_screen(void);          /* экран DL_30BD и 1280 кадров */
+#ifdef HI_OVL   /* HI на своём стеке в ОЗУ СМК: вызовы ядра, включающие страницы, — со стека ядра (hihdr.s) */
+void k_load_overlay(uint8_t n);
+void k_level_screen(uint8_t wait);
+void k_victory_screen(void);
+#define load_overlay k_load_overlay
+#define level_screen k_level_screen
+#define victory_screen k_victory_screen
+#endif
 extern uint8_t restart;             /* WARMSV: вернуться на заставку */
 
 /* ----------------------------------------------------------------- игра */

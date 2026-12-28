@@ -295,6 +295,7 @@ void anim_2463(void)
     }
 }
 
+#ifdef HOST   /* на БК — hidisp.s */
 /* $2511: символы $75, $5F */
 void anim_2511(void)
 {
@@ -366,6 +367,7 @@ void anim_27bd(void)
     for (uint8_t y = 0; y < 16; ++y) d[y] = p[y];
     cs_touchk(0x5D, 2);
 }
+#endif
 
 static void fuse_frame(uint8_t a)   /* $290D */
 {
@@ -903,6 +905,7 @@ void game_start(void)
     main_frame = FRAME;
 }
 
+#ifdef HOST   /* на БК — hidisp.s (проверки процедур — до вызова) */
 /* $2B65: немедленный VBI */
 void game_vbi(void)
 {
@@ -1004,3 +1007,4 @@ void game_dli(void)
     collisions();
     for (uint8_t i = 0; i < 7; ++i) zp[0xE2 + i] = save[i];
 }
+#endif

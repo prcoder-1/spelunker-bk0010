@@ -10,10 +10,12 @@ SENT = 0xFFF0
 
 h = open(IMGH).read()
 ats = [int(x, 8) for x in re.findall(r'\b(0[0-7]*)\b', h.split('img_at[224] =')[1].split('};')[0])]
-IMGMAP = []                        # адреса Atari байтов снимка img (блоки по порядку)
+los = [int(x) for x in re.findall(r'\d+', h.split('img_lo[224] =')[1].split('};')[0])]
+his = [int(x) for x in re.findall(r'\d+', h.split('img_hi[224] =')[1].split('};')[0])]
+IMGMAP = []                        # адреса Atari байтов снимка img (хранимые байты блоков по порядку)
 for i, v in enumerate(ats):
     if v:
-        IMGMAP.extend(range((i + 0x10) << 6, (i + 0x11) << 6))
+        IMGMAP.extend(range(((i + 0x10) << 6) + los[i], ((i + 0x10) << 6) + his[i] + 1))
 IMG_SIZE = len(IMGMAP)
 
 M = bytearray(open(os.path.join(U, 'spelunker_mem64k.bin'), 'rb').read())

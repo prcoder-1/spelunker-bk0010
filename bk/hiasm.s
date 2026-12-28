@@ -3,11 +3,13 @@
 	.include "gen/img.inc"
 	.globl	_img_ptr, _pm_copy, _sound_update, _rprep, _status_update, _bcd_add
 	.globl	_lift2_update, _lift2_draw, _checkpoint, _csd_coll, _csd_draw, _cs, _cs_gen, _map4000
-	.globl	_probe, _probe_env, _map_rd
+	.globl	_probe_env, _map_rd, _draw_player
+	.globl	_snd_s1, _snd_f0, _snd_c0, _snd_c1
 	.globl	_render_mapwr, _rowtab, _wantp, _drow, _dirty, _amask, _arow, _avis, _crows, _wgen, _frow
-	.globl	_zp, _pm, _pmgen, _pmkey, _pokey, _img_b, _random8, _lms, _rflags, _stat_txt, _stat_part
+	.globl	_zp, _zk, _pm, _pmgen, _pmkey, _pokey, _img_w, _random8, _lms, _rflags, _stat_txt, _stat_part
 
 	ATA	REV, 0x17D9		/ зеркальные байты спрайта
+	ATA	T0D56, 0x0D56		/ кадры игрока (draw_player)
 	ATA	SND_ID, 0x1C2D		/ текущий эффект канала
 	ATA	SND_FI, 0x1C31		/ позиция в таблице частот
 	ATA	SND_CI, 0x1C35		/ ... громкости
@@ -38,26 +40,39 @@
 
 RF_FETCH = 1
 RF_STATUS = 4
-/ хвост сегмента 7 страницы PG_GAME за образом IMG7 (0170000..0176477)
-sts = 0176500				/ строка состояния, как отдана в stat_txt (0250 байт)
-st_sig = 0176750			/ входы status_update при прошлой записи (012)
+/ хвост сегмента 7 страницы PG_GAME за образом IMG7 (до SEG7_END в gen_data.py)
+sts = 0175516				/ строка состояния, как отдана в stat_txt (0250 байт)
+st_sig = 0175766			/ входы status_update при прошлой записи (012)
 
 / IMGP a, t: адрес Atari $0400-$3BFF в регистре a -> адрес БК (как M()); t портится
+/ шаг random8 над r4: r ^= r << 7; r ^= r >> 9; r ^= r << 8 (портит r0)
+.macro RND8
+	mov	r4, r0
+	swab	r0
+	rorb	r0			/ C = бит 8
+	bic	$0377, r0
+	ror	r0
+	xor	r0, r4
+	mov	r4, r0
+	clrb	r0
+	swab	r0
+	asr	r0
+	xor	r0, r4
+	mov	r4, r0
+	swab	r0
+	clrb	r0
+	xor	r0, r4
+.endm
+
 .macro IMGP a, t
 	mov	\a, \t
 	asl	\t
 	asl	\t
 	clrb	\t
 	swab	\t			/ a >> 6
-	movb	_img_b-020(\t), \t
-	bic	$0177400, \t
-	swab	\t
-	clc
-	ror	\t
-	asr	\t			/ * 64
-	add	$IMGB_BASE, \t
+	asl	\t
 	bic	$0177700, \a
-	add	\t, \a
+	add	_img_w-040(\t), \a
 .endm
 
 	.text
@@ -76,16 +91,62 @@ _pm_copy:
 	mov	r5, -(sp)
 	movb	012(sp), r1		/ x
 	bic	$0177400, r1
-	cmp	r1, $3
-	bhi	9f
 	movb	014(sp), r3		/ y
 	bic	$0177400, r3
-	movb	_zp+0236, r2		/ src = img_ptr(ZW($9D)) + y
+	jsr	pc, pmcp
+	br	pmret
+
+/ void draw_player(void) — $160F: спрайт игрока ($90) в P0, вторая половина — в P1
+_draw_player:
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	movb	_zp+0220, _zp+0235	/ ($9D) = ($90)
+	movb	_zp+0221, _zp+0236
+	clr	r1
+	mov	$023, r3
+	jsr	pc, pmcp
+	movb	_zp+0152, _zp+0153	/ P1Y = PY
+	mov	$0367, r0		/ вторая половина: ($9D) + $F7, $39, $4C или $26
+	movb	_zp+0251, r1		/ ANIM_F
+	asl	r1
+	bic	$0177400, r1
+	cmpb	T0D56(r1), _zp+0220
+	bne	1f
+	mov	$071, r0
+1:	tstb	_zp+0320		/ BLAST_T
+	beq	2f
+	mov	$0114, r0
+2:	movb	_zp+0321, r1		/ SCRIPT
+	beq	3f
+	cmpb	r1, $2
+	beq	3f
+	mov	$046, r0
+3:	movb	_zp+0236, r1
+	swab	r1
+	clrb	r1
+	bisb	_zp+0235, r1
+	add	r0, r1
+	movb	r1, _zp+0235
+	swab	r1
+	movb	r1, _zp+0236
+	mov	$1, r1
+	mov	$023, r3
+	jsr	pc, pmcp
+pmret:	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
+
+/ r1 — x, r3 — y; портит r0..r5
+pmcp:	cmp	r1, $3
+	bhi	9f
+	movb	_zp+0236, r2		/ src: ($9D) — адрес Atari
 	swab	r2
 	clrb	r2
 	bisb	_zp+0235, r2
-	IMGP	r2, r0
-	add	r3, r2
 	movb	_zp+0152(r1), r4	/ d = y + PYS[x]
 	add	r3, r4
 	bic	$0177400, r4
@@ -109,7 +170,7 @@ _pm_copy:
 	asl	r5
 	add	r1, r5
 	asl	r5
-	add	$_pmkey, r5		/ ключ: конец источника, d, режим, y, поколение
+	add	$_pmkey, r5		/ ключ: источник (Atari), d, режим, y, поколение
 	cmp	r2, (r5)
 	bne	32f
 	cmpb	r4, 2(r5)
@@ -126,7 +187,9 @@ _pm_copy:
 	movb	r3, (r5)+
 	incb	_pmgen(r1)
 	movb	_pmgen(r1), (r5)
-3:	mov	r1, r5
+3:	IMGP	r2, r5
+	add	r3, r2			/ за концом источника
+	mov	r1, r5
 	inc	r5
 	swab	r5
 	add	$_pm, r5		/ плоскость: pm + (x + 1) * $100
@@ -146,40 +209,47 @@ _pm_copy:
 	beq	9f
 	add	$0400, r5
 	jsr	pc, @pmc(r4)
-9:	mov	(sp)+, r5
-	mov	(sp)+, r4
-	mov	(sp)+, r3
-	mov	(sp)+, r2
-	rts	pc
+9:	rts	pc
 
-/ r2 — за концом источника, r5 — приёмник (вниз), r3 — байт
-pmc0:	movb	-(r2), (r5)
+/ r2 — за концом источника, r5 — приёмник (вниз), r3 — байт; r5 на выходе — под последним
+pmc0:	inc	r5
+1:	movb	-(r2), -(r5)
+	sob	r3, 1b
 	dec	r5
-	sob	r3, pmc0
 	rts	pc
-pmc1:	movb	-(r2), r0
+pmc1:	inc	r5			/ зеркально
+1:	movb	-(r2), r0
 	bic	$0177400, r0
-	movb	REV(r0), (r5)
+	movb	REV(r0), -(r5)
+	sob	r3, 1b
 	dec	r5
-	sob	r3, pmc1
 	rts	pc
-pmc2:	jsr	pc, _random8
+pmc2:	mov	r4, -(sp)		/ AND RANDOM (random8 — здесь же, r — в r4)
+	mov	rnd, r4
+	inc	r5
+1:	RND8
 	movb	-(r2), r1
-	com	r0
-	bic	r0, r1
-	movb	r1, (r5)
-	dec	r5
-	sob	r3, pmc2
-	rts	pc
-pmc3:	jsr	pc, _random8
+	com	r1
+	mov	r4, r0
+	bic	r1, r0
+	movb	r0, -(r5)
+	sob	r3, 1b
+	br	pmce
+pmc3:	mov	r4, -(sp)		/ зеркально и AND RANDOM
+	mov	rnd, r4
+	inc	r5
+1:	RND8
 	movb	-(r2), r1
 	bic	$0177400, r1
 	movb	REV(r1), r1
-	com	r0
-	bic	r0, r1
-	movb	r1, (r5)
-	dec	r5
-	sob	r3, pmc3
+	com	r1
+	mov	r4, r0
+	bic	r1, r0
+	movb	r0, -(r5)
+	sob	r3, 1b
+pmce:	dec	r5
+	mov	r4, rnd
+	mov	(sp)+, r4
 	rts	pc
 pmc:	.word	pmc0, pmc1, pmc2, pmc3
 
@@ -212,14 +282,36 @@ _sound_update:
 	mov	r4, -(sp)
 	mov	r5, -(sp)
 	clrb	_pokey+010		/ AUDCTL
-	mov	$3, r3			/ x
+	mov	$3, r3			/ x; каналы независимы — оба прохода $1C41 в одном
+	mov	$6, r5			/ 2x: pokey
 1:	movb	_zp+0331(r3), r0	/ SND[x]
+	bne	2f
+	tstb	SND_ID(r3)		/ тишина (0, FI = CI = 2, FT = CT = 0) без нового эффекта: кадр
+	bne	2f			/ ничего не меняет, частота и громкость — 0
+	cmpb	SND_FI(r3), $2
+	bne	4f
+	cmpb	SND_CI(r3), $2
+	bne	4f
+	tstb	SND_FT(r3)
+	bne	4f
+	tstb	SND_CT(r3)
+	bne	4f
 	cmp	r3, $2
-	blo	2f
+	blo	12f
+	bne	11f
+	tstb	_zp+0212		/ GH_ON
+	bne	4f
+	br	12f
+11:	tstb	_zp+0203		/ BAT_ON
+	bne	4f
+12:	clr	_pokey(r5)
+	jmp	91f
+2:	cmp	r3, $2
+	blo	21f
 	cmpb	SND_ID(r3), r0		/ каналы 2, 3: новый эффект — если старше
 	bhis	4f
 	br	3f
-2:	cmpb	r0, SND_ID(r3)
+21:	cmpb	r0, SND_ID(r3)
 	beq	4f
 3:	movb	r0, SND_ID(r3)		/ $1C59
 	clrb	SND_FI(r3)
@@ -227,21 +319,36 @@ _sound_update:
 	clrb	SND_FT(r3)
 	clrb	SND_CT(r3)
 4:	movb	SND_ID(r3), _zp+0331(r3)
-	dec	r3
-	bge	1b
-	mov	$3, r3
-5:	movb	r3, _zp+0335
-6:	tstb	SND_FT(r3)
+	tstb	SND_FT(r3)
 	bne	8f
-	movb	SND_ID(r3), r0
+	movb	SND_ID(r3), r4
+	bic	$0177400, r4
+	tstb	_snd_s1(r4)		/ F из одного шага длиной 1, шаг уже был: конец и тот же шаг
+	beq	6f			/ заново — FI = 2, FT = 0, CI = 0, частота та же
+	cmpb	SND_FI(r3), $2
+	bne	6f
+	cmp	r3, $2
+	blo	51f
+	tst	r4			/ каналы 2, 3: конец эффекта — 0 или звук призрака, мыши
+	bne	6f
+	cmp	r3, $2
+	bne	52f
+	tstb	_zp+0212		/ GH_ON
+	bne	6f
+	br	51f
+52:	tstb	_zp+0203		/ BAT_ON
+	bne	6f
+51:	clrb	SND_CI(r3)
+	movb	_snd_f0(r4), _pokey(r5)
+	br	81f
+6:	movb	SND_ID(r3), r0
 	bic	$0177400, r0
 	asl	r0
-	mov	SNDP_F(r0), r2	/ адрес последовательности ($1D22) — готовый
-	movb	SND_FI(r3), r4		/ y
-	bic	$0177400, r4
-	mov	r2, r0
-	add	r4, r0
-	movb	(r0), r0		/ f
+	mov	SNDP_F(r0), r2		/ адрес последовательности ($1D22) — готовый
+	movb	SND_FI(r3), r1
+	bic	$0177400, r1
+	add	r2, r1
+	movb	(r1)+, r0		/ f
 	cmpb	r0, $0377
 	bne	7f
 	clr	r0			/ $1CF4: конец последовательности
@@ -261,42 +368,36 @@ _sound_update:
 	clrb	SND_CI(r3)
 	clrb	SND_FT(r3)
 	br	6b
-7:	inc	r4
-	bic	$0177400, r4
-	mov	r2, r1
-	add	r4, r1
-	movb	(r1), SND_FT(r3)
-	inc	r4
-	movb	r4, SND_FI(r3)
-	mov	r3, r1
-	asl	r1
-	movb	r0, _pokey(r1)
+7:	movb	(r1), SND_FT(r3)	/ FI, CI чётные: байт индекса + 1 не переходит через 0
+	sub	r2, r1
+	inc	r1
+	movb	r1, SND_FI(r3)
+	movb	r0, _pokey(r5)
 8:	decb	SND_FT(r3)
-	tstb	SND_CT(r3)
+81:	tstb	SND_CT(r3)
 	bne	9f
-	movb	SND_ID(r3), r0
-	bic	$0177400, r0
-	asl	r0
-	mov	SNDP_C(r0), r2	/ адрес последовательности ($1D60) — готовый
-	movb	SND_CI(r3), r4
+	movb	SND_ID(r3), r4
 	bic	$0177400, r4
-	mov	r2, r0
-	add	r4, r0
-	movb	(r0), r5		/ c
-	inc	r4
-	bic	$0177400, r4
-	mov	r2, r0
-	add	r4, r0
-	movb	(r0), SND_CT(r3)
-	inc	r4
-	movb	r4, SND_CI(r3)
-	mov	r3, r1
-	asl	r1
-	movb	r5, _pokey+1(r1)
+	tstb	SND_CI(r3)		/ первый шаг C — из таблицы
+	bne	82f
+	movb	_snd_c0(r4), _pokey+1(r5)
+	movb	_snd_c1(r4), SND_CT(r3)
+	movb	$2, SND_CI(r3)
+	br	9f
+82:	asl	r4
+	mov	SNDP_C(r4), r2		/ адрес последовательности ($1D60) — готовый
+	movb	SND_CI(r3), r1
+	bic	$0177400, r1
+	add	r2, r1
+	movb	(r1)+, _pokey+1(r5)
+	movb	(r1)+, SND_CT(r3)
+	sub	r2, r1
+	movb	r1, SND_CI(r3)
 9:	decb	SND_CT(r3)
+91:	sub	$2, r5
 	dec	r3
 	blt	10f
-	jmp	5b
+	jmp	1b
 10:	movb	$0377, _zp+0335
 	mov	(sp)+, r5
 	mov	(sp)+, r4
@@ -308,6 +409,14 @@ _sound_update:
 / отмеченные status_update, сверяются с копией sts; не больше части за кадр), stat_part — её номер
 / 0..3 или 5 — ничего; вся (4) — при RF_STATUS
 _rprep:
+	movb	_zp+0152, _zk		/ зеркало zp для TI (atari.h, ZK): PY, P2Y, P3Y, VFINE, HSCR, MYS
+	movb	_zp+0154, _zk+2
+	movb	_zp+0155, _zk+3
+	movb	_zp+0165, _zk+013
+	movb	_zp+0166, _zk+014
+	movb	_zp+0237, _zk+065
+	mov	_zp+0240, _zk+066
+	movb	_zp+0242, _zk+070
 	tstb	2(sp)
 	beq	9f
 	mov	r2, -(sp)
@@ -589,175 +698,140 @@ _lift2_update:
 	mov	(sp)+, r2
 9:	rts	pc
 
-/ uint8_t probe(uint8_t a, uint8_t y) — $1BA3: цвет точки экрана (a — строка P/M - 16, y — HPOS + 4)
-/ по DL_Game и набору символов, 2 (PF1) — пустота; $AA — строка поля, $AB — адрес клетки, $AD — символ
-_probe:
-	mov	r2, -(sp)
-	movb	4(sp), r0
-	movb	_zp+0165, r1		/ VFINE
-	add	r1, r0
-	add	$010, r0
-	mov	r0, r2
-	bic	$0177770, r2		/ строка глифа
-	bic	$0177400, r0
-	asr	r0
-	asr	r0
-	asr	r0
-	movb	r0, _zp+0252
-	mov	r0, r1
-	asl	r1
-	add	r0, r1
-	add	$DLG+1, r1		/ LMS строки: DLG(3 * $AA + 1)
-	movb	1(r1), r0
-	swab	r0
-	clrb	r0
-	bisb	(r1), r0
-	movb	6(sp), r1
-	movb	_zp+0171, -(sp)		/ HFINE
-	sub	(sp)+, r1
-	sub	$034, r1
-	bic	$0177400, r1
-	mov	r1, -(sp)
-	bic	$0177774, (sp)		/ точка в байте
-	asr	r1
-	asr	r1
-	add	r1, r0
-	movb	r0, _zp+0253
-	swab	r0
-	movb	r0, _zp+0254
-	swab	r0
-	cmp	r1, $060		/ клетка видна и want свежий — из want, без страниц карты
-	bhis	7f
-	cmpb	_zp+0252, $030
-	bhis	7f
-	bitb	$RF_FETCH, _rflags
-	bne	7f
-	movb	_zp+0252, r0
-	bic	$0177400, r0
-	asl	r0
-	asl	r0
-	asl	r0
-	asl	r0
-	add	r0, r1
-	asl	r0
-	add	r0, r1
-	add	_wantp, r1		/ want + 48 * $AA + столбец
-	movb	(r1), r0
-	br	8f
-7:	mov	r0, -(sp)
-	jsr	pc, _map_rd
-	tst	(sp)+
-8:	movb	r0, _zp+0255		/ PROBE_C
-	bic	$0177600, r0
-	asl	r0
-	asl	r0
-	asl	r0
-	add	r2, r0
-	movb	_cs(r0), r0
-	mov	(sp)+, r1
-	beq	2f
-1:	asl	r0
-	asl	r0
-	sob	r1, 1b
-2:	bic	$0177477, r0
-	cmp	r0, $0200
-	bne	3f
-	clr	r0
-3:	asl	r0
-	asl	r0
-	swab	r0
-	mov	(sp)+, r2
-	rts	pc
-
-/ void probe_env(void) — $1A63: пробы карты вокруг игрока (DLI)
+/ void probe_env(void) — $1A63: пробы карты вокруг игрока (DLI): четыре probe ($1BA3) с общей
+/ подготовкой. $AA, $AB, $AD — как после последней пробы; промежуточные значения не нужны никому
 _probe_env:
 	tstb	_zp+0324		/ TELE_T
-	bne	9f
+	bne	99f
 	mov	r2, -(sp)
-	movb	_zp+0146, -(sp)		/ PX
-	movb	_zp+0152, r0		/ PY
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	movb	_zp+0165, r5		/ VFINE + 8
+	add	$010, r5
+	movb	_zp+0146, r0		/ PX
+	jsr	pc, pcol
+	mov	r3, -(sp)		/ для проб 3, 4
+	mov	r4, -(sp)
+	movb	_zp+0152, r0		/ 1: PY + 1 — FLOOR, FOOT_C
 	inc	r0
-	mov	r0, -(sp)
-	jsr	pc, _probe
-	cmp	(sp)+, (sp)+
-	movb	_zp+0255, r1
+	jsr	pc, prb
 	bic	$0177600, r1
-	mov	$nfb, r2
-	jsr	pc, inset
+	movb	r1, _zp+0256		/ FOOT_C
+	bitb	$1, pfl(r1)		/ без опоры
 	beq	1f
 	clr	r0
-1:	movb	r1, _zp+0256		/ FOOT_C
-	movb	r0, _zp+0260		/ FLOOR
-	movb	_zp+0146, r1
+1:	movb	r0, _zp+0260		/ FLOOR
+	movb	_zp+0146, r0		/ 2: PY - 5, PX + 3 (лицом вправо, без перехода через 0) или PX - 3
 	tstb	_zp+0234		/ FACE
 	bne	2f
-	add	$3, r1
-	tstb	r1
+	add	$3, r0
+	tstb	r0
 	bne	3f
-2:	sub	$3, r1
-3:	mov	r1, -(sp)
+2:	sub	$3, r0
+3:	jsr	pc, pcol
 	movb	_zp+0152, r0
 	sub	$5, r0
-	mov	r0, -(sp)
-	jsr	pc, _probe
-	cmp	(sp)+, (sp)+
-	movb	_zp+0255, r1
-	bic	$0177600, r1
-	mov	$psb, r2
-	jsr	pc, inset
+	jsr	pc, prb
+	movb	r2, _zp+0262		/ $B2: адрес клетки
+	swab	r2
+	movb	r2, _zp+0263
+	movb	r1, _zp+0264		/ HEAD_C
+	tstb	_zp+0272		/ GOD
 	bne	5f
-	cmpb	_zp+0255, $0152
+	mov	r1, r2
+	bic	$0177600, r2
+	bitb	$2, pfl(r2)		/ проходимые ($1B16)
+	bne	5f
+	cmpb	r1, $0152
 	bne	4f
 	tstb	_zp+0316		/ KEYS1
 	bne	5f
-4:	cmpb	_zp+0255, $0352
+4:	cmpb	r1, $0352
 	bne	6f
 	tstb	_zp+0317		/ KEYS2
 	beq	6f
 5:	clr	r0
-6:	tstb	_zp+0272		/ GOD
+6:	movb	r0, _zp+0261		/ WALL
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	movb	_zp+0152, r0		/ 3: PY - 11 — ABOVE
+	sub	$013, r0
+	jsr	pc, prb
+	movb	r0, _zp+0265		/ ABOVE
+	movb	r1, _zp+0266		/ ABOVE_C
+	movb	_zp+0152, r0		/ 4: PY — FOOT2
+	jsr	pc, prb
+	movb	r2, _zp+0253		/ $AB
+	swab	r2
+	movb	r2, _zp+0254
+	movb	r1, _zp+0255		/ PROBE_C
+	bic	$0177600, r1
+	bitb	$1, pfl(r1)
 	beq	7f
 	clr	r0
-7:	movb	r0, _zp+0261		/ WALL
-	movb	_zp+0253, _zp+0262
-	movb	_zp+0254, _zp+0263
-	movb	_zp+0255, _zp+0264	/ HEAD_C
-	movb	_zp+0146, -(sp)
-	movb	_zp+0152, r0
-	sub	$013, r0
-	mov	r0, -(sp)
-	jsr	pc, _probe
-	cmp	(sp)+, (sp)+
-	movb	r0, _zp+0265		/ ABOVE
-	movb	_zp+0255, _zp+0266	/ ABOVE_C
-	movb	_zp+0146, -(sp)
-	movb	_zp+0152, -(sp)
-	jsr	pc, _probe
-	cmp	(sp)+, (sp)+
-	movb	_zp+0255, r1
-	bic	$0177600, r1
-	mov	$nfb, r2
-	jsr	pc, inset
-	beq	8f
-	clr	r0
-8:	movb	r0, _zp+0257		/ FOOT2
+7:	movb	r0, _zp+0257		/ FOOT2
+	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
 	mov	(sp)+, r2
-9:	rts	pc
+99:	rts	pc
 
-/ r1 — символ 0..0177, r2 — битовая таблица: r2 = (символ в ней) ? не 0 : 0 (и флаг Z), r1 цел
-inset:	mov	r1, -(sp)
+/ r0 — HPOS + 4 → r3 — столбец (0..077), r4 — ~маска точки в байте глифа
+pcol:	movb	_zp+0171, r1		/ HFINE
+	sub	r1, r0
+	sub	$034, r0
+	bic	$0177400, r0
+	mov	r0, r4
+	bic	$0177774, r4
+	asl	r4
+	mov	pmsk(r4), r4
+	asr	r0
+	asr	r0
+	mov	r0, r3
+	rts	pc
+
+/ r0 — строка P/M - 16, r3, r4 — от pcol, r5 — VFINE + 8 → r0 — цвет точки (2 — PF1 — пустота: 0),
+/ r1 — символ, r2 — адрес клетки; $AA
+prb:	add	r5, r0
+	mov	r0, r1
+	bic	$0177770, r1		/ строка глифа
+	mov	r1, -(sp)
+	bic	$0177407, r0
+	asr	r0
+	asr	r0			/ 2 * $AA
+	mov	r0, r1
 	asr	r1
-	asr	r1
-	asr	r1
-	add	r1, r2
-	movb	(r2), r2
-	mov	(sp), r1
-	bic	$0177770, r1
-	movb	sbit(r1), r1
-	com	r1
-	bic	r1, r2
-	mov	(sp)+, r1
-	tst	r2
+	movb	r1, _zp+0252
+	add	r0, r1
+	movb	DLG+2(r1), r2		/ LMS строки: DLG(3 * $AA + 1)
+	swab	r2
+	clrb	r2
+	bisb	DLG+1(r1), r2
+	add	r3, r2
+	cmp	r3, $060		/ клетка видна и want свежий — из want, без страниц карты
+	bhis	7f
+	cmp	r0, $060
+	bhis	7f
+	bitb	$RF_FETCH, _rflags
+	bne	7f
+	mov	m48(r0), r1
+	add	_wantp, r1
+	add	r3, r1
+	movb	(r1), r0
+	br	8f
+7:	mov	r2, -(sp)
+	jsr	pc, _map_rd
+	tst	(sp)+
+8:	mov	r0, r1
+	bic	$0177600, r0
+	asl	r0
+	asl	r0
+	asl	r0
+	add	(sp)+, r0
+	movb	_cs(r0), r0
+	bic	r4, r0
+	movb	pixc(r0), r0
 	rts	pc
 
 / r0 — T + n, r1 — x, r2 — a, r3 — n, r4 — a при x = 0: for (y = n; y; --y) { if (--x == 0) a = …; T[y] = a; }
@@ -873,8 +947,31 @@ l2gen:	.byte	0
 sofs:	.word	0, 060, 0140, 0220
 slen:	.word	060, 060, 060, 030
 sbit:	.byte	1, 2, 4, 010, 020, 040, 0100, 0200
-nfb:	.byte	0, 06, 0, 0, 0, 0, 0, 0, 0, 0, 027, 0, 0100, 0, 020, 0200	/ без опоры (L1A72)
-psb:	.byte	0, 020, 0, 0, 0100, 0200, 01, 0, 0, 0, 0367, 0210, 0341, 013, 060, 0370	/ проходимые ($1B16)
+/ символ & 0177: бит 0 — без опоры (L1A72), бит 1 — проходимый ($1B16)
+pfl:	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 2, 0, 0, 0
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2
+	.byte	2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	3, 3, 3, 0, 3, 2, 2, 2, 0, 0, 0, 2, 0, 0, 0, 2
+	.byte	2, 0, 0, 0, 0, 2, 3, 2, 2, 2, 0, 2, 0, 0, 0, 0
+	.byte	0, 0, 0, 0, 3, 2, 0, 0, 0, 0, 0, 2, 2, 2, 2, 3
+/ байт глифа под маской точки → её цвет, 2 → 0
+pixc:	.byte	0, 1, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0
+	.byte	1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	1
+	.=pixc+0200
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	3
+	.even
+pmsk:	.word	0177477, 0177717, 0177763, 0177774
+m48:	.word	0, 060, 0140, 0220, 0300, 0360, 0440, 0520, 0600, 0660, 0740, 01020
+	.word	01100, 01160, 01240, 01320, 01400, 01460, 01540, 01620, 01700, 01760, 02040, 02120
 
 	.bss
 spart:	.=.+1

@@ -1,5 +1,6 @@
 /* Логика Spelunker, $1147-$1C2C: столкновения, предметы, лифт, движение, спрайты, пробы карты. */
 #include "game.h"
+#include "gen/pick.h"
 
 /* $11EE: гибель игрока */
 void die(void)
@@ -206,20 +207,18 @@ void collisions(void)
 /* $1395: подбор предметов под головой ($B2) или в точке пробы ($AB) */
 void pickup(void)
 {
-    const uint8_t *tab = T(0x1477);
     int8_t y;
     uint8_t a;
     zp[0xE7] = 0;
     a = HEAD_C;
     zp[0xE6] = a;
-    a &= 0x7F;
-    for (y = 0x0C; y >= 0; --y) if (a == tab[y]) goto found;
+    y = (int8_t)(pick_idx[a & 0x7F] - 1);   /* поиск в T($1477) с $0C вниз — таблицей */
+    if (y >= 0) goto found;
     ++zp[0xE7];
     a = PROBE_C;
     zp[0xE6] = a;
-    a &= 0x7F;
-    for (y = 0x0C; y >= 0; --y) if (a == tab[y]) goto found;
-    goto climb;
+    y = (int8_t)(pick_idx[a & 0x7F] - 1);
+    if (y < 0) goto climb;
 found:
     SND[T(0x1491)[y]] = T(0x1484)[y];
     if (zp[0xE6] == 0x75) random_item();
@@ -403,6 +402,7 @@ void move_joy(void)
     move(a);
 }
 
+#ifdef HOST   /* на БК — hiasm.s */
 /* $160F: спрайт игрока ($90) в P0, вторая половина — в P1 */
 void draw_player(void)
 {
@@ -417,6 +417,7 @@ void draw_player(void)
     ZWS(0x9D, ZW(0x9D) + a);
     pm_copy(1, 0x13);
 }
+#endif
 
 /* $173E: ракета x высотой y+1 строк из таблицы src (2 бита на строку) */
 void missile_draw(uint8_t x, uint8_t y, uint16_t src)
