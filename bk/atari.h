@@ -116,6 +116,9 @@ extern uint8_t pmgen[2];    /* поколения данных P0, P1 (порт)
 #define PM1(i) pm[0x200 + (uint8_t)(i)]
 #define PM2(i) pm[0x300 + (uint8_t)(i)]
 #define PM3(i) pm[0x400 + (uint8_t)(i)]
+/* кто пишет в P/M — ставит разряд плоскости: вывод (tispr.s) разбирает только отмеченные спрайты */
+extern uint8_t pmchg;
+enum : uint8_t { PMC_M = 1, PMC_P0 = 2, PMC_P1 = 4, PMC_P2 = 010, PMC_P3 = 020, PMC_ALL = 037 };
 extern uint8_t cs[0x400];   /* набор символов $3C00-$3FFF */
 #define CSP(a) (cs + ((a) - 0x3C00)) /* указатель на байт набора символов */
 /* отметить символы c0..c0+n-1 как изменённые (вывод и столкновения порта; не логика оригинала) */

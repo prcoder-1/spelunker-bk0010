@@ -13,6 +13,7 @@ uint8_t restart;
 uint8_t cs_gen;
 uint8_t pmgen[2];  /* поколения данных P0, P1: растут при каждой записи (pm_copy, wr, стирание) */
 uint16_t pmkey[6]; /* pm_copy (hiasm.s): ключ последней записи в P0, P1 */
+uint8_t pmchg;     /* плоскости P/M, записанные с прошлого разбора спрайтов (atari.h PMC_*) */
 uint8_t wgen;      /* растёт при каждой смене want (fetch, render_mapwr) */
 
 /* map_rd, map_wr — kasm.s, img_ptr — hiasm.s */

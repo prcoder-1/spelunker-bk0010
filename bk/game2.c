@@ -42,6 +42,7 @@ void clear_player(void)
         PM1(y) = 0;
         ++y;
     }
+    pmchg |= PMC_P0 | PMC_P1;
     ++pmgen[0];
     ++pmgen[1];
 }
@@ -54,6 +55,7 @@ void ghost_off(void)
     P2X = 0;
     uint8_t y = P2Y;
     for (uint8_t x = 0x11; x; --x) PM2(y++) = 0;
+    pmchg |= PMC_P2;
 }
 
 /* $12BC: возрождение по контрольной точке */
@@ -340,6 +342,7 @@ pl:     if (FACE) mode = 1;
         break;
     default: return;
     }
+    pmchg |= (uint8_t)(PMC_P0 << x);
     /* циклы по режимам: флаги в цикле gcc держит в стеке (ОЗУ БК); индекс d 8-битный */
     switch (mode)
     {
@@ -432,7 +435,12 @@ void missile_draw(uint8_t x, uint8_t y, uint16_t src)
     {
         uint8_t v = sp[(uint8_t)s];
         for (uint8_t k = x; k; --k) v = (uint8_t)(v << 2);
-        PMM(d) = (uint8_t)((PMM(d) & m) | v);
+        uint8_t o = PMM(d), n = (uint8_t)((o & m) | v);
+        if (n != o)
+        {
+            PMM(d) = n;
+            pmchg |= PMC_M;
+        }
         --d;
     } while (--s >= 0);
 }

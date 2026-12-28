@@ -1,7 +1,7 @@
 / Спрайты кадра (оверлей TI): окна P/M -> sp[] (ti.c struct spr), sdt в порядке наложения,
 / строки поля со спрайтами (rspr, rjlo, rjhi), отметки клеток под спрайтами в dirty.
 	.globl	_spr_all, _mark_spr, _mark_span
-	.globl	_sp, _sdt, _mdat, _rspr, _rjlo, _rjhi, _dirty, _drow, _zk, _pm, _hposp, _hposm, _colpm
+	.globl	_sp, _sdt, _mdat, _rspr, _rjlo, _rjhi, _dirty, _drow, _zk, _pm, _pmchg, _hposp, _hposm, _colpm
 ZK = _zk - 0152			/ zp для TI: зеркало $6A..$A2 в ядре (HI->rprep)
 
 / struct spr
@@ -22,6 +22,12 @@ SD_NF = 6
 SD_PAIR = 7
 SD_DATA = 010
 SD_SIZE = 014
+/ запись sprp: ... плоскости PMC_*, годен ли sp[n], его Y окна и HPOS
+SC_BIT = 016
+SC_OK = 017
+SC_Y = 020
+SC_H = 021
+SPRPN = 022
 
 	.text
 / void spr_all(uint8_t v): строки y0..y1 с данными, HPOS, столбцы клеток и контроль данных
@@ -33,9 +39,30 @@ _spr_all:
 	mov	r4, -(sp)
 	mov	r5, -(sp)
 	movb	014(sp), snos
+	movb	_pmchg, schg		/ плоскости, записанные логикой с прошлого разбора
+	clrb	_pmchg
+	clr	sany
 	mov	$sprp, r5
 	mov	$_sp, sps
-1:	movb	@(r5)+, r0
+1:	movb	@(r5)+, r0		/ Y окна
+	movb	@2(r5), r1		/ HPOS
+	bitb	SC_BIT-2(r5), schg
+	bne	12f
+	tstb	SC_OK-2(r5)
+	beq	12f
+	cmpb	r0, SC_Y-2(r5)
+	bne	12f
+	cmpb	r1, SC_H-2(r5)
+	bne	12f
+	add	$SPRPN-2, r5		/ данные, окно и HPOS те же — sp[n] годен
+	jmp	85f
+12:	movb	r0, SC_Y-2(r5)
+	movb	r1, SC_H-2(r5)
+	clrb	SC_OK-2(r5)
+	tstb	snos			/ без контроля данных sp[n] не сравнить с будущим
+	bne	13f
+	incb	SC_OK-2(r5)
+13:	inc	sany
 	sub	$2, r0
 	bic	$0177400, r0		/ s
 	mov	(r5)+, r1		/ len
@@ -142,11 +169,22 @@ _spr_all:
 	ble	84f
 83:	movb	$1, SP_Y0(r3)
 	clrb	SP_Y1(r3)
-84:	add	$010, sps
-	cmp	r5, $sprp+0124
+84:	add	$SPRPN-016, r5
+85:	add	$010, sps
+	cmp	r5, $sprp+6*SPRPN
 	bhis	9f
 	jmp	1b
-9:	mov	$_rspr, r0		/ rspr = 0, rjlo = $FF, rjhi = 0 — словами
+9:	movb	012(sp), r0		/ v
+	tst	sany
+	bne	92f
+	cmpb	r0, sv
+	bne	92f
+	cmpb	_colpm+2, scol
+	bne	92f
+	jmp	50f			/ спрайты, VFINE и цвет вагонетки те же: sdt, rspr, mdat годны
+92:	movb	r0, sv
+	movb	_colpm+2, scol
+	mov	$_rspr, r0		/ rspr = 0, rjlo = $FF, rjhi = 0 — словами
 	mov	$_rjlo, r1
 	mov	$_rjhi, r2
 	mov	$014, r3
@@ -441,12 +479,21 @@ mspan:	movb	$1, _drow(r0)
 
 	.data
 / окна спрайтов: адрес top, len, адрес HPOS, ширина, данные a, пара (b = a + 0400), ~маска | $FF00
+/ ... плоскости, годен, Y, HPOS
 sprp:	.word	ZK+0152, 031, _hposp, 010, _pm+0400, 1, 0177400
+	.byte	6, 0, 0, 0
 	.word	ZK+0154, 026, _hposp+2, 010, _pm+01400, 0, 0177400
+	.byte	010, 0, 0, 0
 	.word	ZK+0155, 032, _hposp+3, 010, _pm+02000, 0, 0177400
+	.byte	020, 0, 0, 0
 	.word	ZK+0240, 014, _hposm+1, 2, _pm, 0, 0177763
+	.byte	1, 0, 0, 0
 	.word	ZK+0241, 014, _hposm+2, 2, _pm, 0, 0177717
+	.byte	1, 0, 0, 0
 	.word	ZK+0242, 014, _hposm+3, 2, _pm, 0, 0177477
+	.byte	1, 0, 0, 0
+sv:	.byte	0377			/ v и colpm[2] прошлого sdt (0377 — sdt ещё нет)
+scol:	.byte	0
 / sdt по порядку наложения (M3, P3, M2, P2, M1, P0+P1): смещение sp[n], разряд, ~заливка, вид,
 / данные (слово), сдвиг байта ракеты к разрядам 7..6
 sdtab:	.byte	050, 040, 0252, 3
@@ -478,3 +525,5 @@ snm:	.=.+2
 sy0:	.=.+1
 sy1:	.=.+1
 snos:	.=.+2
+sany:	.=.+2
+schg:	.=.+2

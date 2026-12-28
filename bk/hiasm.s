@@ -6,7 +6,7 @@
 	.globl	_probe_env, _map_rd, _draw_player
 	.globl	_snd_s1, _snd_f0, _snd_c0, _snd_c1
 	.globl	_render_mapwr, _rowtab, _wantp, _drow, _dirty, _amask, _arow, _avis, _crows, _wgen, _frow
-	.globl	_zp, _zk, _pm, _pmgen, _pmkey, _pokey, _img_w, _random8, _lms, _rflags, _stat_txt, _stat_part
+	.globl	_zp, _zk, _pm, _pmchg, _pmgen, _pmkey, _pokey, _img_w, _random8, _lms, _rflags, _stat_txt, _stat_part
 
 	ATA	REV, 0x17D9		/ зеркальные байты спрайта
 	ATA	T0D56, 0x0D56		/ кадры игрока (draw_player)
@@ -187,7 +187,8 @@ pmcp:	cmp	r1, $3
 	movb	r3, (r5)+
 	incb	_pmgen(r1)
 	movb	_pmgen(r1), (r5)
-3:	IMGP	r2, r5
+3:	bisb	pmbit(r1), _pmchg	/ плоскость записана — разбор спрайта в выводе
+	IMGP	r2, r5
 	add	r3, r2			/ за концом источника
 	mov	r1, r5
 	inc	r5
@@ -252,6 +253,7 @@ pmce:	dec	r5
 	mov	(sp)+, r4
 	rts	pc
 pmc:	.word	pmc0, pmc1, pmc2, pmc3
+pmbit:	.byte	2, 4, 010, 020		/ PMC_P0..PMC_P3
 
 / uint8_t random8(void): r ^= r << 7; r ^= r >> 9; r ^= r << 8
 _random8:

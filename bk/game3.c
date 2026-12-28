@@ -406,6 +406,7 @@ void bat_off(void)
     if (BAT_ON == 0) return;
     uint8_t y = (uint8_t)(P3Y - 1);
     for (uint8_t x = 0x10; x; --x) PM3(y++) = 0;
+    pmchg |= PMC_P3;
     BAT_ON = 0;
     P3X = 0;
 }
@@ -886,6 +887,7 @@ void game_start(void)
     load_overlay(0);
     for (uint16_t i = 0x60; i < 0x100; ++i) zp[i] = 0;
     for (uint16_t i = 0; i < sizeof pm; ++i) pm[i] = 0;
+    pmchg = PMC_ALL;
     ++pmgen[0];
     ++pmgen[1];
     for (int8_t x = 0x13; x >= 0; --x) zp[0x61 + x] = T(0x2A78)[x];

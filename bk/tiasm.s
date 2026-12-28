@@ -277,11 +277,21 @@ _draw_dirty:
 	mov	_wantp, wrow
 	mov	$_dirty, r4
 	clr	r5
-1:	tstb	_drow(r5)
-	bne	2f
+1:	mov	wrow, r1		/ чистые строки — подряд, на регистрах
+	mov	r5, r0
+	add	$_drow, r0
+	mov	$030, r2
+	sub	r5, r2
+	beq	13f
+11:	tstb	(r0)+
+	bne	12f
 	add	$6, r4
-	jmp	6f
-2:	clrb	_drow(r5)
+	add	$060, r1
+	inc	r5
+	sob	r2, 11b
+13:	jmp	7f
+12:	mov	r1, wrow
+	clrb	-(r0)
 	tstb	_rspr(r5)
 	bne	20f
 	tst	r5
@@ -360,8 +370,6 @@ _draw_dirty:
 	bne	3b
 6:	add	$060, wrow
 	inc	r5
-	cmp	r5, $030
-	bhis	7f
 	jmp	1b
 7:	mov	(sp)+, r5
 	mov	(sp)+, r4
@@ -540,7 +548,7 @@ _glyph_diff:
 	beq	65f
 	mov	r5, -(sp)
 	mov	r4, -(sp)
-	mov	r1, gm
+	mov	r1, r2			/ символы слова к сверке
 	asl	r5
 	asl	r5
 	asl	r5			/ первый символ слова
@@ -549,18 +557,16 @@ _glyph_diff:
 	asl	r4
 	asl	r4
 	add	$_cs, r4		/ его глиф
-	mov	$1, gbit
+	mov	$1, r3			/ разряд символа в gres
 	clr	gres
 7:	clc
-	ror	gm
+	ror	r2
 	bcc	71f
 	jsr	pc, gcmp
-	beq	71f
-	bis	gbit, gres
 71:	inc	r5
 	add	$010, r4
-	asl	gbit
-	tst	gm
+	asl	r3
+	tst	r2
 	bne	7b
 	mov	(sp)+, r4
 	mov	(sp)+, r5
@@ -586,21 +592,17 @@ _glyph_diff:
 
 / r4 — глиф в cs, r5 — символ 0..127: строки, у которых на БК другой вид, — в cs_bk (оба варианта
 / цвета; CONV1 совпадает, когда совпал CONV0: в обоих точки 1 и 2 одного цвета). Есть такие —
-/ r0 != 0 (Z = 0). Портит r0..r3
+/ gres |= r3. Портит r0, r1
 gcmp:	mov	r4, r1
-	mov	r5, r2
-	add	$CSBKC, r2
-	clr	r3
 	.irp	k, 0, 1, 2, 3, 4, 5, 6, 7
 	movb	(r1)+, r0
-	cmpb	CONV0(r0), \k*0400(r2)
+	cmpb	CONV0(r0), CSBKC+\k*0400(r5)
 	beq	1f
-	movb	CONV0(r0), \k*0400(r2)
-	movb	CONV1(r0), \k*0400-0200(r2)
-	inc	r3
+	movb	CONV0(r0), CSBKC+\k*0400(r5)
+	movb	CONV1(r0), CSBKC+\k*0400-0200(r5)
+	bis	r3, gres
 1:
 	.endr
-	mov	r3, r0
 	rts	pc
 
 / void do_roll(int16_t dy, uint8_t v, uint8_t async): рулон — поле на dy строк вверх (dy < 0 — вниз,
@@ -1495,8 +1497,6 @@ cfast:	.=.+2
 sT:	.=.+2
 scnt:	.=.+2
 dcnt:	.=.+2
-gm:	.=.+2
-gbit:	.=.+2
 gres:	.=.+2
 anyg:	.=.+2
 pend:	.=.+020			/ словами

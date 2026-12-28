@@ -30,6 +30,7 @@ void wr(uint16_t a, uint8_t v)
         if (a < 0xA000)
         {
             pm[a - 0x9B00] = v;
+            pmchg = PMC_ALL;
             ++pmgen[0];
             ++pmgen[1];
         }
@@ -143,6 +144,7 @@ void flare_off(void)
     zp[0xD6] = 0;
     uint8_t y = (uint8_t)(P3Y - 1);
     for (uint8_t x = 0x17; x; --x) PM3(y++) = 0;
+    pmchg |= PMC_P3;
     P3X = 0;
 }
 

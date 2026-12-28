@@ -11,7 +11,7 @@
 #include "coll.h"
 void collide_ref(void);
 
-uint8_t zp[256], pm[0x500], cs[0x400], pmgen[2];
+uint8_t zp[256], pm[0x500], cs[0x400], pmgen[2], pmchg;
 uint8_t coll[16], hposp[4], hposm[4], colpm[4], vscrol, pokey[10], porta, trig0;
 uint8_t restart;
 static uint8_t map[0x5A00];
@@ -83,7 +83,11 @@ void cs_touch(uint8_t c0, uint8_t n)
 
 void wr(uint16_t a, uint8_t v)
 {
-    if (a >= 0x9B00 && a < 0xA000) pm[a - 0x9B00] = v;
+    if (a >= 0x9B00 && a < 0xA000)
+    {
+        pm[a - 0x9B00] = v;
+        pmchg = PMC_ALL;
+    }
     else if (a >= 0x9A00) return;
     else if (a >= 0x4000) map_wr(a, v);
     else if (a >= 0x3C00)
@@ -160,7 +164,11 @@ static void poke(uint16_t a, uint8_t v)
     pokes[npokes][2] = v;
     ++npokes;
     if (a == 0xD405) vscrol = v;
-    else if (a == 0xFFFF) memset(pm, 0, sizeof pm);   /* стереть P/M: иначе старые копии спрайтов */
+    else if (a == 0xFFFF)   /* стереть P/M: иначе старые копии спрайтов */
+    {
+        memset(pm, 0, sizeof pm);
+        pmchg = PMC_ALL;
+    }
     else wr(a, v);
 }
 
@@ -392,6 +400,17 @@ int main(int argc, char **argv)
                 }
             memcpy(shadow, cs, sizeof shadow);
             memset(csd_check, 0, sizeof csd_check);
+        }
+        {
+            static uint8_t shadow[0x500];
+            for (int k = 0; k < 5; ++k)
+                if (memcmp(shadow + 0x100 * k, pm + 0x100 * k, 0x100) && !(pmchg & (1 << k)))
+                {
+                    { int y = 0; while (shadow[0x100 * k + y] == pm[0x100 * k + y]) ++y; fprintf(stderr, "плоскость P/M %d изменена без pmchg, кадр %d (y %d: %02X -> %02X)\n", k, f, y, shadow[0x100 * k + y], pm[0x100 * k + y]); }
+                    exit(5);
+                }
+            memcpy(shadow, pm, sizeof shadow);
+            pmchg = 0;
         }
         fwrite(zp, 1, 256, o);
         fwrite(pm, 1, sizeof pm, o);
