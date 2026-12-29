@@ -46,7 +46,6 @@ static int16_t acc_dx;          /* сдвиг окна после вывода: 
 static int8_t acc_k;
 static uint8_t acc_ok;
 extern uint8_t nab[16];         /* не анимированные символы (бит на символ; gen/colltab.c) */
-uint8_t gdb[16] __attribute__((aligned(2)));    /* символы со сменившимся глифом (glyph_diff) */
 extern uint8_t exp4[16];        /* 4 точки спрайта (старший — левая) -> маска БК (gen/colltab.c) */
 
 /* спрайты: 0 — P0+P1, 1 — P2, 2 — P3, 3..5 — M1..M3 */
@@ -77,12 +76,12 @@ uint8_t mdat[3][12];             /* ракеты M1..M3: (PMM << сдвиг) & $
 
 void draw_full(uint8_t v, uint8_t j0, uint8_t n);  /* tiasm.s: столбцы j0..j0+n-1 */
 void draw_dirty(uint8_t v);
-uint8_t glyph_diff(uint8_t *gd);
+uint8_t glyph_diff(void);           /* и chg, rset для anim_dirty */
 void hshift(int16_t dx, uint8_t to2);
 void scr_prep(void);
 void mask_shift(uint8_t *m, int16_t dx);
 void amask_rect(uint8_t i0, uint8_t i1, uint8_t j0, uint8_t j1);
-void anim_dirty(void);
+void anim_dirty(uint8_t v);         /* v < 0 — без вывода клеток (рулон в кадровом прерывании) */
 
 /* строка состояния: 3 строки ANTIC 4 с D08E7, строка ANTIC 7 с D0977 */
 extern uint8_t st_have[144 + 24];  /* в ядре (screen.c): в окне TI нет места */
@@ -100,7 +99,7 @@ void ti_init(void)
     coll_init();
 }
 
-/* amask, arow, avis заново по всему want */
+/* amask, avis, crows заново по всему want */
 static void find_anim(void)
 {
     uint16_t *m = (uint16_t *)amask;
@@ -109,8 +108,7 @@ static void find_anim(void)
     for (uint8_t k = 8; k; --k) *m++ = 0;
     m = (uint16_t *)crows;
     for (uint16_t k = 256; k; --k) *m++ = 0;
-    for (uint8_t i = 0; i < 24; ++i) arow[i] = 0;
-    amask_rect(0, 23, 0, 47);
+    amask_rect(0, 23, 0, 47);       /* и arow = 1: списки anim_dirty заново */
 }
 
 /* ------------------------------------------------------------------ спрайты */
@@ -227,8 +225,7 @@ int16_t lms_shift(const uint16_t *o, int8_t *pk);   /* screen.c (ядро): в �
 void rows_move(uint8_t *m, uint8_t *r, int8_t k);   /* screen.c (ядро): раз на строку прокрутки */
 void crows_move(int8_t k);
 void acol_move(uint16_t *a, int8_t k);
-extern uint8_t asnap[144], acnt[24];    /* tiasm.s anim_dirty: столбцы анимированных клеток строк */
-extern uint16_t acol[120];
+extern uint16_t acol[192];          /* tiasm.s anim_dirty: столбцы анимированных клеток строк */
 
 /* fetch сдвинул окно карты: dirty и amask — к новым строкам want (light — переход после первого
    вывода: dirty пуст, amask заново после него) */
@@ -257,8 +254,7 @@ static void track_move(uint8_t light)
     {
         rows_move(dirty, drow, k);
         rows_move(amask, arow, k);
-        rows_move(asnap, acnt, k);  /* построенные списки anim_dirty — вместе со строками */
-        acol_move(acol, k);
+        acol_move(acol, k);         /* построенные списки anim_dirty — вместе со строками */
         crows_move(k);
         if (k > 0) amask_rect((uint8_t)(24 - k), 23, 0, 47);
         else amask_rect(0, (uint8_t)(-k - 1), 0, 47);
@@ -399,7 +395,7 @@ void ti_frame(uint8_t draw)
     }
 
     rp_wait();                      /* список клеток прошлого кадра выведен: глифы и экран свободны */
-    uint8_t anyg = glyph_diff(gdb), to2 = 0;
+    uint8_t anyg = glyph_diff(), to2 = 0;
 
     if (rflags & RF_FULL)
     {
@@ -444,7 +440,7 @@ void ti_frame(uint8_t draw)
                 mark_spr(o, v, dy, dx);
                 mark_spr(p, v, 0, 0);
             }
-            if (anyg) anim_dirty();
+            if (anyg) anim_dirty(async ? 0xFF : v);
         }
     }
     for (uint8_t i = 0; i < 24; ++i) dlms[i] = lms[i];

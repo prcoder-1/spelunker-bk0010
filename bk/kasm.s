@@ -3,7 +3,7 @@
 	.include "gen/img.inc"
 	.globl	_map_rd, _map_wr, _map_wr3, _fetch, _fshift, _dlkey, _rowtab
 	.globl	_cur_code, _rhook, _frow, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
-	.globl	_dirty, _drow, _amask, _arow, _avis, _crows, _wgen
+	.globl	_dirty, _drow, _amask, _arow, _avis, _crows, _wgen, _acol_move
 	.globl	_vsync, _vcnt, _rpend, _smk_set, smk_end, _tiksp
 	.globl	_scr_show, _scr6, _pal_reg, _vflash, _r662
 	.globl	_lb_out, _lb, _lbf, _lbn, _lbd
@@ -372,6 +372,40 @@ _lb_out:
 4:	add	$0100, r4
 	sob	r3, 1b
 3:	rts	pc
+
+/ void acol_move(uint16_t *a, int8_t k): a — 24 строки по 8 слов (acol TI): новая строка i —
+/ старая i + k (k != 0); новые не нужны (arow = 1)
+_acol_move:
+	mov	r2, -(sp)
+	mov	4(sp), r0
+	movb	6(sp), r1
+	mov	r1, r2
+	asl	r2
+	asl	r2
+	asl	r2
+	asl	r2			/ 16k
+	tst	r1
+	bmi	2f
+	add	r0, r2
+	neg	r1
+	add	$030, r1
+	asl	r1
+	asl	r1
+	asl	r1			/ (24 - k) строк по 8 слов
+1:	mov	(r2)+, (r0)+
+	sob	r1, 1b
+	mov	(sp)+, r2
+	rts	pc
+2:	add	$0600, r0		/ с конца
+	add	r0, r2
+	add	$030, r1
+	asl	r1
+	asl	r1
+	asl	r1
+3:	mov	-(r2), -(r0)
+	sob	r1, 3b
+	mov	(sp)+, r2
+	rts	pc
 
 	.data
 slast:	.word	-1, -1, -1, -1, -1	/ pokey прошлого перевода (sound_out)

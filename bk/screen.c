@@ -23,14 +23,13 @@ volatile uint8_t vcnt;          /* кадровые прерывания (БК-0
 volatile uint8_t rpend;         /* рулон ждёт кадрового прерывания (TI->present) */
 uint8_t rpost;                  /* TI: рулон отложен — rpend после вывода */
 uint16_t tiksp;                 /* стек ядра при входе в TI */
-uint16_t acol[120];             /* TI anim_dirty: столбцы анимированных клеток строк */
-uint8_t asnap[144] __attribute__((aligned(2)));   /* TI anim_dirty: amask, по которому построены строки acol */
+uint16_t acol[192];             /* TI anim_dirty: столбцы анимированных клеток строк */
 uint16_t stg[0500 / 2];         /* TI stage_dirty: клетки для TI->present (STGN в tiasm.s; больше — не успеть до строки состояния) */
 uint8_t stgf;                   /* список stg ждёт TI->present */
 uint8_t lb[0200] __attribute__((aligned(2)));   /* TI do_roll: открывшиеся строки поля (до 2) при отложенном рулоне */
 uint8_t lbf;                    /* lb ждёт TI->present */
 uint16_t lbn, lbd;              /* строк в lb; адрес байта 8 первой на экране */
-uint8_t drow[24], arow[24];     /* в строке есть биты dirty / amask */
+uint8_t drow[24], arow[24];     /* в строке есть биты dirty / менялся amask (список acol заново) */
 uint8_t stat_part;              /* какая часть stat_txt обновлена: строка 0..3, 4 — вся */
 uint8_t rflags;                 /* RF_* */
 uint8_t stat_txt[168];          /* строка состояния: D08E7 (3x48) и D0977 (24) */
@@ -156,49 +155,6 @@ void rows_move(uint8_t *m, uint8_t *r, int8_t k)
     }
 }
 
-/* a — 24 строки по 5 слов (acol TI): новая строка i — старая i + k; новые не нужны (acnt = 0) */
-void acol_move(uint16_t *a, int8_t k)
-{
-    const uint16_t *s = a;
-    if (k > 0)
-    {
-        for (int8_t i = k; i; --i)
-        {
-            s += 5;
-            __asm__("" : "+r"(s));     /* без __mulhi3 */
-        }
-        for (uint8_t n = (uint8_t)(24 - k); n; --n, a += 5, s += 5)
-        {
-            __asm__("" : "+r"(n));
-            a[0] = s[0];
-            a[1] = s[1];
-            a[2] = s[2];
-            a[3] = s[3];
-            a[4] = s[4];
-        }
-    }
-    else
-    {
-        a += 120;
-        s = a;
-        for (int8_t i = k; i; ++i)
-        {
-            s -= 5;
-            __asm__("" : "+r"(s));
-        }
-        for (uint8_t n = (uint8_t)(24 + k); n; --n)
-        {
-            __asm__("" : "+r"(n));
-            a -= 5;
-            s -= 5;
-            a[0] = s[0];
-            a[1] = s[1];
-            a[2] = s[2];
-            a[3] = s[3];
-            a[4] = s[4];
-        }
-    }
-}
 
 /* анимированные символы (ANIM в tools/mkcoll.py): crows есть только у них */
 static const uint8_t anim_ch[37] = { 1, 2, 3, 4, 5, 6, 7, 8, 0x0C, 0x1A, 0x1B, 0x1C, 0x1D, 0x2F, 0x30,

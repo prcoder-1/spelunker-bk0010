@@ -28,7 +28,7 @@ enum : uint8_t
 extern uint8_t rflags;
 extern uint8_t dirty[24 * 6];
 extern uint8_t amask[24 * 6];   /**< (ядро) клетки, где может стоять анимированный символ */
-extern uint8_t drow[24], arow[24]; /**< в строке есть биты dirty / amask */
+extern uint8_t drow[24], arow[24]; /**< в строке есть биты dirty / менялся amask (список acol заново) */
 extern uint8_t avis[16];        /**< анимированные символы с клетками на экране (бит на символ) */
 extern uint8_t crows[128 * 4];  /**< строки want с анимированным символом (24 разряда на символ, с избытком) */
 extern uint16_t lms[24];        /**< адреса строк карты для want */
