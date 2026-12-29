@@ -14,8 +14,8 @@
 
 ## Запуск
 
-Образ дискеты `bin/smk/SPELUNK_V0.5.IMG` с автостартом. В эмуляторе bk0010-emulator:
-`bk_reset {machine: "bk11m", smk: true, ay: true, disk: "…/SPELUNK_V0.5.IMG"}`, затем
+Образ дискеты `bin/smk/SPELUNK_V1.0.IMG` с автостартом. В эмуляторе bk0010-emulator:
+`bk_reset {machine: "bk11m", smk: true, ay: true, disk: "…/SPELUNK_V1.0.IMG"}`, затем
 ПРОБЕЛ, ↓, ВВОД (файл SPELUNK.BIN).
 
 ## Управление

@@ -6,7 +6,7 @@ TARGET?=smk
 .DELETE_ON_ERROR:
 # не длиннее 8 знаков — имя файла на дискете ANDOS
 PROJECT=SPELUNK
-VERSION=0.5
+VERSION=1.0
 BUILD_DATE=$(shell date +%d.%m.%Y)
 
 OUT=bin/$(TARGET)
