@@ -77,6 +77,9 @@ gen/img.h gen/img.mk gen/img.inc gen/imgb.s gen/sndt.s gen/animt.s gen/pick.h $(
 	python3 -I tools/gen_data.py ../unpacked gen
 
 $(B)/coll.o: gen/colltab.c
+$(B)/pic.o: gen/tree.c
+gen/tree.c: tools/mktree.py
+	python3 -I tools/mktree.py $@
 gen/colltab.c: tools/mkcoll.py
 	python3 -I tools/mkcoll.py $@ gen/RENDER.DAT
 gen/RENDER.DAT: gen/colltab.c

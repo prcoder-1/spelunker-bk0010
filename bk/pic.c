@@ -13,6 +13,79 @@ uint8_t frame_end(void);
 
 extern char hs_txt[];   /* main.c: рекорд */
 
+#define STR_(x) #x
+#define STR(x) STR_(x)
+
+/* ------------------------------------------------- новогодняя ёлка справа от картинки */
+#include "gen/tree.c"
+constexpr uint8_t TREE_X = 216;     /* кратно 4: крона — байтами; середина — точка 230 */
+constexpr uint8_t TREE_Y = 166;
+constexpr uint8_t LAMP_T = 12;      /* кадров на шаг бегущего огня */
+/* мигать: на заставке, не на правилах. Начальные значения не 0 — иначе попадут в bss,
+   а его в оверлее никто не обнуляет */
+static uint8_t tree_on = 1, tree_cnt = 1, tree_ph = 1;
+static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
+
+static void pset(uint8_t x, uint8_t y, uint8_t c)
+{
+    static const uint8_t pm[4] = { 3, 014, 060, 0300 };
+    volatile uint8_t *p = VADDR(y, x >> 2);
+    uint8_t m = pm[x & 3];
+    *p = (uint8_t)((*p & ~m) | (fill[c] & m));
+}
+
+/* цвета: крона, звезда, ствол; лампочки — 2 цвета и «погасла» (цвет кроны). Палитра 11 —
+   голубой, жёлтый, красный (зелёного нет: ель голубая), БК-0010 — синий, зелёный, красный */
+static const uint8_t *tree_col(void)
+{
+    static const uint8_t c11[7] = { 0, 1, 2, 3, 2, 3, 1 }, c10[7] = { 0, 2, 3, 3, 1, 3, 2 };
+    return is_bk11 ? c11 : c10;
+}
+
+/* лампочка — 2 точки в одном байте двух строк; раз в LAMP_T кадров, должно быть много
+   короче кадра: иначе музыка заставки теряет кадры */
+static void tree_lamps(void)
+{
+    const uint8_t *col = tree_col() + 4;
+    for (uint8_t i = 0; i < TREE_NL; ++i)
+    {
+        uint8_t f = tree_lf[i], k = (uint8_t)(tree_ph + (f & 3)), m = 017;
+        if (k >= 3) k -= 3;
+        if (f & 4) m = 0360;
+        uint8_t v = (uint8_t)(fill[col[k]] & m);
+        volatile uint8_t *p = VADDR(TREE_Y, TREE_X >> 2) + tree_lo[i];
+        p[0] = (uint8_t)((p[0] & ~m) | v);
+        p[64] = (uint8_t)((p[64] & ~m) | v);
+    }
+}
+
+static void tree_draw(void)
+{
+    const uint8_t *col = tree_col();
+    const uint8_t *t = tree_pix;
+    for (uint8_t y = 0; y < TREE_H; ++y)
+    {
+        volatile uint8_t *p = VADDR(TREE_Y + y, TREE_X >> 2);
+        for (uint8_t n = TREE_W / 4; n; --n)
+        {
+            uint8_t b = *t++, o = 0;
+            for (uint8_t q = 4; q; --q, b = (uint8_t)(b << 2))   /* в байте БК левая точка — младшие разряды */
+                o = (uint8_t)((o >> 2) | (col[b >> 6] << 6));
+            *p++ = o;
+        }
+    }
+    for (uint8_t j = 0; j < 5; ++j)     /* год — под ёлкой, в строке подписи */
+    {
+        uint16_t w = tree_year[j];
+        for (uint8_t x = 0; x < YEAR_W; ++x, w = (uint16_t)(w << 1))
+            if (w & 0100000) pset((uint8_t)(TREE_X + 14 - YEAR_W / 2 + x), (uint8_t)(242 + j), C_GREEN);
+    }
+    tree_ph = 0;
+    tree_cnt = LAMP_T;
+    tree_lamps();
+    tree_on = 1;
+}
+
 /* строка ANTIC 2 на полосе PF2: жёлтые знаки на красном */
 static void band_text(uint8_t y, uint8_t xb, const char *s)
 {
@@ -49,6 +122,8 @@ void pic_title(void)
     band_text(BAND_Y + 23, PIC_XB + 6, "Рекорд ");
     band_text(BAND_Y + 23, PIC_XB + 20, hs_txt);
     text_at(VADDR(BAND_Y + 46, 20), "PRCODER, 2026", C_GREEN);
+    text_at(VADDR(BAND_Y + 46, 2), "V" STR(VERSION), C_GREEN);
+    tree_draw();
 }
 
 /* строка экрана правил: y — строка точек, x — знакоместо (0..31); цвета — для палитры заставки */
@@ -89,6 +164,7 @@ static const struct line rules[] = {
 void pic_rules(void)
 {
     static const uint8_t bk10[4] = { 0, C_GREEN, C_RED, C_RED };    /* без палитры синий тёмен */
+    tree_on = 0;
     vram_clear();
     for (const struct line *l = rules; l < rules + sizeof rules / sizeof rules[0]; ++l)
         text_at(VADDR(l->y, l->x << 1), l->s, is_bk11 ? l->c : bk10[l->c]);
@@ -172,6 +248,12 @@ void pic_wait(uint8_t init)
     for (;;)
     {
         frame_end();
+        if (tree_on && --tree_cnt == 0)
+        {
+            tree_cnt = LAMP_T;
+            if (++tree_ph == 3) tree_ph = 0;
+            tree_lamps();
+        }
         mus_frame();
         sound_out();
         input_frame();
