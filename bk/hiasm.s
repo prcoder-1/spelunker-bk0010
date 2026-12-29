@@ -283,13 +283,6 @@ _sound_update:
 	mov	r3, -(sp)
 	mov	r4, -(sp)
 	mov	r5, -(sp)
-	mov	$0400, r0		/ AUDCTL = 0; pokey[9] = 1: игрок по центру (picsnd.s)
-	tstb	_zp+0212		/ GH_ON
-	beq	14f
-	cmpb	_zp+0150, _zp+0146	/ P2X < PX: призрак слева — эффекты слева
-	bhis	14f
-	mov	$01000, r0
-14:	mov	r0, _pokey+010
 	mov	$3, r3			/ x; каналы независимы — оба прохода $1C41 в одном
 	mov	$6, r5			/ 2x: pokey
 1:	movb	_zp+0331(r3), r0	/ SND[x]
@@ -407,6 +400,19 @@ _sound_update:
 	blt	10f
 	jmp	1b
 10:	movb	$0377, _zp+0335
+	mov	$0400, r0		/ AUDCTL = 0; pokey[9] (picsnd.s): 1 — игра, всё по центру
+	tstb	_zp+0212		/ GH_ON
+	beq	11f
+	cmpb	SND_ID+2, $014		/ мелодия призрака: 2 — он левее игрока, 3 — правее
+	bne	11f
+	add	$0400, r0
+	cmpb	_zp+0150, _zp+0146	/ P2X < PX
+	blo	11f
+	add	$0400, r0
+11:	cmpb	SND_ID, $4		/ стук вагонетки
+	bne	12f
+	bis	$02000, r0
+12:	mov	r0, _pokey+010
 	mov	(sp)+, r5
 	mov	(sp)+, r4
 	mov	(sp)+, r3

@@ -25,7 +25,7 @@ static uint8_t command(uint8_t c)
     switch (c)
     {
     case ' ': return 0x21;              /* пробел — Phantom Blaster */
-    case 'D': case 0344: return 0x3A;   /* Д — динамит */
+    case 'Y': case 0371: return 0x3A;   /* Ы — динамит */
     case 'F': case 0346: return 0x38;   /* Ф — вспышка */
     case 014: return 0x1C;              /* СБР — пауза */
     default: return 0;
