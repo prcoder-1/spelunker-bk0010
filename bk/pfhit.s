@@ -1,6 +1,6 @@
 / Столкновение спрайта с полем (оверлей TI): pf_hit из coll.c. Проверка против Си на самой
 / БК — test/bkpf.c (make -C test bkpf).
-	.globl	_pf_hit, _pf_hit1, _pf_cchk, _pf_csnap, _c1ok
+	.globl	_pf_hit, _pf_hit1, _pf_cchk, _pf_csnap, _c1ok, _collide, _coll, _hposm, _pm
 	.globl	_zk, _hposp, _wgen, _pmgen
 ZK = _zk - 0152			/ zp для TI: зеркало $6A..$A2 в ядре (HI->rprep)
 	.globl	_bsh, _wantp, _cs, _vscrol, _t2, _t12, _tany, _cflags, _csd_coll, _glyph_fl
@@ -486,13 +486,238 @@ _pf_csnap:
 	blo	1b
 	rts	pc
 
+
+/ void collide(void) — как в coll.c (HOST): биты регистров столкновений, которые читает игра.
+/ Структуры спрайтов постоянные (меняются h и sh), окна — wnd, пересечения спрайтов — plh
+_collide:
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	jsr	pc, _pf_cchk
+	clrb	have0
+	movb	ZK+0152, r0		/ P0 и P1 — по Y игрока, 25 строк
+	mov	$030, r1
+	mov	$w0, r5
+	jsr	pc, wnd
+	bcs	20f
+	incb	have0
+	movb	_hposp+1, sp1+4
+	bitb	$2, _coll+5		/ P1PF
+	bne	1f
+	mov	$w0, -(sp)
+	mov	$sp1, -(sp)
+	jsr	pc, _pf_hit1
+	cmp	(sp)+, (sp)+
+	tstb	r0
+	beq	1f
+	bisb	$2, _coll+5
+1:	bitb	$4, _coll+015		/ P1PL & 4: P2
+	bne	2f
+	movb	ZK+0154, r0
+	mov	$025, r1
+	mov	$w2, r5
+	jsr	pc, wnd
+	bcs	2f
+	movb	_hposp+2, r1
+	mov	$_pm+01400, r3
+	jsr	pc, plp1
+	beq	2f
+	bisb	$4, _coll+015
+2:	bitb	$010, _coll+015		/ P1PL & 8: P3
+	bne	20f
+	movb	ZK+0155, r0
+	mov	$031, r1
+	mov	$w3, r5
+	jsr	pc, wnd
+	bcs	20f
+	movb	_hposp+3, r1
+	mov	$_pm+02000, r3
+	jsr	pc, plp1
+	beq	20f
+	bisb	$010, _coll+015
+20:	tstb	_coll+1			/ M1PF
+	bne	30f
+	movb	ZK+0240, r0
+	mov	$013, r1
+	mov	$wm, r5
+	jsr	pc, wnd
+	bcs	30f
+	movb	_hposm+1, spm+4
+	movb	$4, spm+2
+	mov	$1, -(sp)		/ K_ANY
+	mov	$wm, -(sp)
+	mov	$spm, -(sp)
+	jsr	pc, _pf_hit
+	add	$6, sp
+	tstb	r0
+	beq	30f
+	bisb	$1, _coll+1
+30:	mov	$2, cn			/ M2, M3
+31:	mov	cn, r4
+	movb	ZK+0237(r4), r0
+	mov	$013, r1
+	mov	$wm, r5
+	jsr	pc, wnd
+	bcs	39f
+	movb	_hposm(r4), spm+4
+	clrb	spm+2
+	mov	$0177477, pmk		/ ~$C0
+	cmp	r4, $2
+	bne	32f
+	movb	$2, spm+2
+	mov	$0177717, pmk		/ ~($C0 >> 2)
+32:	bitb	$7, _coll(r4)		/ MnPF
+	bne	33f
+	mov	$2, -(sp)		/ K_PF012
+	mov	$wm, -(sp)
+	mov	$spm, -(sp)
+	jsr	pc, _pf_hit
+	add	$6, sp
+	tstb	r0
+	beq	33f
+	mov	cn, r4
+	bisb	$1, _coll(r4)
+33:	tstb	have0
+	beq	39f
+	mov	cn, r4
+	bitb	$1, _coll+010(r4)	/ MnPL & 1: P0
+	bne	34f
+	movb	_hposp, r1
+	mov	$_pm+0400, r3
+	jsr	pc, plm
+	beq	34f
+	mov	cn, r4
+	bisb	$1, _coll+010(r4)
+34:	mov	cn, r4
+	bitb	$2, _coll+010(r4)	/ MnPL & 2: P1
+	bne	39f
+	movb	_hposp+1, r1
+	mov	$_pm+01000, r3
+	jsr	pc, plm
+	beq	39f
+	mov	cn, r4
+	bisb	$2, _coll+010(r4)
+39:	inc	cn
+	cmp	cn, $3
+	blos	31b
+	jsr	pc, _pf_csnap
+	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
+
+/ окно строк (r0 — Y спрайта) - 2 .. + r1, обрезанное по полю 8..192, в (r5); пусто — C
+wnd:	sub	$2, r0
+	bic	$0177400, r0
+	add	r0, r1
+	cmp	r0, $010
+	bhis	1f
+	mov	$010, r0
+1:	cmp	r1, $0300
+	blos	2f
+	mov	$0300, r1
+2:	cmp	r0, r1
+	bhi	3f
+	movb	r0, (r5)
+	movb	r1, 1(r5)
+	clc
+	rts	pc
+3:	sec
+	rts	pc
+
+/ plp1: P1 (окно w0) и игрок b (r1 — h, r3 — данные, r5 — окно); plm: ракета (spm, wm, pmk) и
+/ игрок b (окно w0). Z = 0 — пересекаются. Портят r0..r5
+plp1:	mov	$0177400, pmk
+	clrb	psh
+	movb	_hposp+1, r0
+	mov	$_pm+01000, r2
+	mov	$w0, r4
+	br	plh
+plm:	movb	spm+2, psh
+	movb	spm+4, r0
+	mov	$_pm, r2
+	mov	$wm, r4
+	mov	$w0, r5
+/ r0 — h a, r1 — h b, r2 — данные a, r3 — данные b, r4, r5 — их окна
+plh:	bic	$0177400, r0
+	bic	$0177400, r1
+	clrb	psw
+	sub	r0, r1			/ hb - ha
+	bge	1f
+	neg	r1
+	incb	psw			/ b левее: сдвигаются данные a
+1:	cmp	r1, $010
+	bhis	pl0
+	mov	r1, pd
+	clr	r0			/ s0 = max
+	bisb	(r4), r0
+	clr	r1
+	bisb	(r5), r1
+	cmp	r1, r0
+	blos	2f
+	mov	r1, r0
+2:	clr	r1			/ s1 = min
+	bisb	1(r4), r1
+	clr	r4
+	bisb	1(r5), r4
+	cmp	r4, r1
+	bhis	3f
+	mov	r4, r1
+3:	sub	r0, r1
+	blt	pl0
+	inc	r1
+	add	r0, r2
+	add	r0, r3
+	mov	r1, r4
+4:	movb	(r3)+, r1		/ b
+	beq	5f
+	movb	(r2), r0		/ a & (маска >> sh)
+	bic	pmk, r0
+	bne	6f
+5:	inc	r2
+	sob	r4, 4b
+pl0:	sez
+	rts	pc
+6:	tstb	psh
+	beq	7f
+	asl	r0
+	asl	r0
+7:	bic	$0177400, r0
+	bic	$0177400, r1
+	tstb	psw
+	beq	8f
+	mov	r0, r5
+	mov	r1, r0
+	mov	r5, r1
+8:	mov	pd, r5
+	br	10f
+9:	asr	r1
+10:	dec	r5
+	bge	9b
+	bitb	r0, r1
+	beq	5b
+	rts	pc
+
 	.data
 _c1ok:	.byte	0
 c1key:	.byte	0, 0, 0, 0, 0, 0	/ PY, HPOSP1, рулон, wgen, pmgen P1, ответ
 	.even
 c1cs:	.word	0, 0, 0, 0, 0, 0, 0, 0
+sp1:	.word	_pm+01000		/ struct spd P1 и ракеты (src, sh, mask, h)
+	.byte	0, 0377, 0, 0
+spm:	.word	_pm
+	.byte	0, 0300, 0, 0
 
 	.bss
+w0:	.=.+2
+w2:	.=.+2
+w3:	.=.+2
+wm:	.=.+2
+cn:	.=.+2
+pmk:	.=.+2
+pd:	.=.+2
 c1w:	.=.+2
 c1n:	.=.+2
 c1c:	.=.+2
@@ -520,3 +745,6 @@ srcs:	.=.+2
 gofs:	.=.+2
 nf:	.=.+1
 k012:	.=.+1
+have0:	.=.+1
+psw:	.=.+1
+psh:	.=.+1

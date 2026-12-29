@@ -433,31 +433,44 @@ void bat_update(void)
         bat_off();
         return;
     }
-    uint8_t a = SROW, x;
+    /* зона по SROW, SHALF и оверлею: таблицы постоянные — поиск только при их смене (порт) */
+    static uint8_t zrow = 0xFF, zhalf, zmap;
+    static int8_t zy;
+    uint8_t a = SROW, x, m = map_rd(0x4000);
     int8_t y;
-    if (map_rd(0x4000) == 0)
+    if (a != zrow || SHALF != zhalf || m != zmap)
     {
-        for (y = 7; y >= 0; --y)
-            if (T(0x265D)[y] == SHALF && a >= T(0x2645)[y] && a < T(0x264D)[y])
-            {
-                a = T(0x264D)[y];
-                x = T(0x2655)[y];
-                goto found;
-            }
+        zrow = a;
+        zhalf = SHALF;
+        zmap = m;
+        if (m == 0)
+        {
+            for (y = 7; y >= 0; --y)
+                if (T(0x265D)[y] == SHALF && a >= T(0x2645)[y] && a < T(0x264D)[y]) break;
+        }
+        else
+        {
+            for (y = 5; y >= 0; --y)
+                if (T(0x2677)[y] == SHALF && a >= T(0x2665)[y] && a < T(0x266B)[y]) break;
+        }
+        zy = y;
+    }
+    y = zy;
+    if (y < 0)
+    {
+        bat_off();
+        return;
+    }
+    if (m == 0)
+    {
+        a = T(0x264D)[y];
+        x = T(0x2655)[y];
     }
     else
     {
-        for (y = 5; y >= 0; --y)
-            if (T(0x2677)[y] == SHALF && a >= T(0x2665)[y] && a < T(0x266B)[y])
-            {
-                a = T(0x266B)[y];
-                x = T(0x2671)[y];
-                goto found;
-            }
+        a = T(0x266B)[y];
+        x = T(0x2671)[y];
     }
-    bat_off();
-    return;
-found:
     P3Y = (uint8_t)(((uint8_t)(a - SROW) << 3) - VFINE);
     a = (uint8_t)(x + T(0x267D)[BAT_PH]);
     P3X = a;

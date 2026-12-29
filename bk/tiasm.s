@@ -1242,6 +1242,8 @@ _anim_dirty:
 	mov	r4, -(sp)
 	mov	r5, -(sp)
 	mov	$1, eoff		/ на экран — строки eoff..eoff+21
+	clr	pk			/ кэш пар — пуст (ключ 0 не встретится: a анимированный)
+	clr	pk+2
 	movb	012(sp), r0
 	bpl	4f
 	mov	$0100, eoff		/ v < 0: ни одной
@@ -1291,7 +1293,7 @@ _anim_dirty:
 	mov	r0, adb			/ экран клетки — адрес её символа в want + adb
 	mov	$-1, plo
 	tstb	_rspr(r4)
-	beq	27f
+	beq	40f
 	movb	_rjlo(r4), r0		/ спрайты: want строки + rjlo..rjhi — отметками
 	add	r2, r0
 	mov	r0, plo
@@ -1359,6 +1361,90 @@ _anim_dirty:
 	mov	(sp)+, r2
 	rts	pc
 
+40:	mov	r5, aptr		/ строка без спрайтов: клетки сразу на экран (cfast8 на месте)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	adb, r3
+41:	movb	(r5)+, r1
+	bmi	49f
+	add	r2, r1
+	movb	(r1), r0
+	movb	ISA+0200(r0), r4
+	tstb	chg(r4)
+	beq	41b
+	movb	(r5), r4		/ следующая клетка списка — соседняя справа?
+	add	r2, r4
+	dec	r4
+	cmp	r4, r1
+	bne	42f
+	add	r3, r1
+	bit	$1, r1
+	bne	43f
+	inc	r5			/ пара с чётного адреса — словами (соседа заново тем же глифом)
+	movb	1(r4), r4
+	swab	r4
+	clrb	r4
+	bisb	r0, r4			/ ключ a | b << 8
+	cmp	r4, pk
+	beq	45f
+	cmp	r4, pk+2
+	beq	46f
+	jsr	pc, pbld
+	br	47f
+45:	mov	$pw, r4
+	br	47f
+46:	mov	$pw+020, r4
+47:	mov	(r4)+, (r1)
+	mov	(r4)+, 0100(r1)
+	mov	(r4)+, 0200(r1)
+	mov	(r4)+, 0300(r1)
+	mov	(r4)+, 0400(r1)
+	mov	(r4)+, 0500(r1)
+	mov	(r4)+, 0600(r1)
+	mov	(r4)+, 0700(r1)
+	br	41b
+42:	add	r3, r1
+43:	movb	CSBKC(r0), (r1)
+	movb	CSBKC+0400(r0), 0100(r1)
+	movb	CSBKC+01000(r0), 0200(r1)
+	movb	CSBKC+01400(r0), 0300(r1)
+	movb	CSBKC+02000(r0), 0400(r1)
+	movb	CSBKC+02400(r0), 0500(r1)
+	movb	CSBKC+03000(r0), 0600(r1)
+	movb	CSBKC+03400(r0), 0700(r1)
+	br	41b
+49:	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	aptr, r5
+	jmp	29b
+
+/ r4 — ключ a | b << 8, r0 — a: 8 слов пары (строки глифов a и b) в очередную из двух ячеек кэша;
+/ r4 — их адрес
+pbld:	mov	r2, -(sp)
+	mov	r5, -(sp)
+	mov	r4, r5
+	swab	r5
+	movb	r5, r5
+	com	pnx
+	beq	1f
+	mov	r4, pk
+	mov	$pw, r4
+	br	2f
+1:	mov	r4, pk+2
+	mov	$pw+020, r4
+2:	mov	r4, -(sp)
+	.irp	k, 0, 1, 2, 3, 4, 5, 6, 7
+	movb	CSBKC+\k*0400(r5), r2
+	swab	r2
+	clrb	r2
+	bisb	CSBKC+\k*0400(r0), r2
+	mov	r2, (r4)+
+	.endr
+	mov	(sp)+, r4
+	mov	(sp)+, r5
+	mov	(sp)+, r2
+	rts	pc
+
 / список acol строки r4 (r5) по её amask заново. Портит r0, r1
 abld:	clrb	_arow(r4)
 	mov	r2, -(sp)
@@ -1418,6 +1504,9 @@ ai1:	.=.+2
 aj0:	.=.+2
 aj1:	.=.+2
 aptr:	.=.+2
+pk:	.=.+4			/ anim_dirty: ключи двух пар и их слова
+pw:	.=.+040
+pnx:	.=.+2
 ari8:	.=.+2
 arib:	.=.+2
 rdy:	.=.+2

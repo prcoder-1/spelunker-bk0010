@@ -3,7 +3,7 @@
 	.include "gen/img.inc"
 	.globl	_img_ptr, _pm_copy, _sound_update, _rprep, _status_update, _bcd_add
 	.globl	_lift2_update, _lift2_draw, _checkpoint, _csd_coll, _csd_draw, _cs, _cs_gen, _map4000
-	.globl	_probe_env, _map_rd, _draw_player
+	.globl	_probe_env, _map_rd, _draw_player, _missile_draw, _hposm
 	.globl	_snd_s1, _snd_f0, _snd_c0, _snd_c1
 	.globl	_render_mapwr, _rowtab, _wantp, _drow, _dirty, _amask, _arow, _avis, _crows, _wgen, _frow
 	.globl	_zp, _zk, _pm, _pmchg, _pmgen, _pmkey, _pokey, _img_w, _random8, _lms, _rflags, _stat_txt, _stat_part
@@ -624,6 +624,54 @@ _status_update:
 	mov	(sp)+, r2
 	rts	pc
 
+/ void missile_draw(uint8_t x, uint8_t y, uint16_t src) — $173E: ракета x высотой y+1 строк
+/ из src (2 бита на строку, сдвиг на 2x); байт P/M пишется, только если меняется
+_missile_draw:
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	movb	012(sp), r1		/ x
+	bic	$0177400, r1
+	movb	_zp+0243(r1), _hposm(r1)	/ hposm[x] = MXS[x]
+	movb	014(sp), r3		/ y (все вызовы — 6)
+	movb	_zp+0237(r1), r2	/ d = y + MYS[x] - 1 (байт)
+	add	r3, r2
+	decb	r2
+	bic	$0177400, r2
+	movb	mnm(r1), r4		/ ~маска
+	asl	r1
+	mov	msj(r1), msh
+	mov	016(sp), r0
+	IMGP	r0, r1
+	mov	r0, mend
+	add	r3, r0
+	inc	r0			/ строки y..0: src[y]..src[0]
+1:	movb	-(r0), r5
+	jmp	@msh
+ms3:	asl	r5
+	asl	r5
+ms2:	asl	r5
+	asl	r5
+ms1:	asl	r5
+	asl	r5
+ms0:	movb	_pm(r2), r1
+	mov	r1, r3
+	bic	r4, r3
+	bis	r5, r3
+	cmpb	r3, r1
+	beq	2f
+	movb	r3, _pm(r2)
+	bisb	$1, _pmchg		/ PMC_M
+2:	decb	r2
+	cmp	r0, mend
+	bne	1b
+	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
+
 / void lift2_update(void) — $3152: лифт уровня 1 (оверлей 0), вверх/вниз, стоя на символах
 / $43/$44. Глифы $40-$4A пишутся, только если сменилась фаза или cs (cs_gen)
 98:	rts	pc
@@ -978,10 +1026,14 @@ pixc:	.byte	0, 1, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0
 	.byte	3
 	.even
 pmsk:	.word	0177477, 0177717, 0177763, 0177774
+msj:	.word	ms0, ms1, ms2, ms3
+mnm:	.byte	3, 014, 060, 0300
 m48:	.word	0, 060, 0140, 0220, 0300, 0360, 0440, 0520, 0600, 0660, 0740, 01020
 	.word	01100, 01160, 01240, 01320, 01400, 01460, 01540, 01620, 01700, 01760, 02040, 02120
 
 	.bss
+msh:	.=.+2
+mend:	.=.+2
 spart:	.=.+1
 st_dirty:	.=.+1		/ части строки, которые мог сменить status_update
 st_ok:	.=.+1

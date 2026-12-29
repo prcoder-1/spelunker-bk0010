@@ -11,7 +11,7 @@
 	.globl	_bridge2, _dynamite_update, _doors, _blaster_update, _teleport_update
 	.globl	_script_update, _status_update, _respawn_tick, _flash_update, _sound_ch1
 	.globl	_victory_update, _lift2_update, _lift_update, _anim_7b7c, _probe_env
-	.globl	_player_anim, _collisions
+	.globl	_player_anim, _collisions, _lift_draw, _cs_gen
 	.globl	_cs, _csd_coll, _csd_draw, _wavp, _t2839p, _t2549p, _t2567p
 
 	ATA	GO0, 0x1240		/ отсчёт после конца игры
@@ -19,6 +19,12 @@
 	ATA	T3403, 0x3403		/ строки выхода с уровней
 	ATA	T1001, 0x1001		/ кадры символов $7B/$7C
 	ATA	T0AB2, 0x0AB2		/ кадры символов $2F/$30
+	ATA	T1564, 0x1564		/ глифы лифта $01-$06 по фазам
+	ATA	T156C, 0x156C
+	ATA	T1574, 0x1574
+	ATA	T157C, 0x157C
+	ATA	T1584, 0x1584
+	ATA	T158C, 0x158C
 
 FRAME = _zp+0140
 AIR = _zp+0141
@@ -368,6 +374,62 @@ cprev:	add	$020, r2
 	.endr
 	rts	pc
 
+/ void lift_update(void) — $14AB: платформа-лифт (оверлей 2). Глифы $01-$06 пишутся, только если
+/ сменилась фаза или cs (cs_gen): в остальных кадрах игра записала бы те же байты
+_lift_update:
+	movb	_zp+0226, r0		/ x = LIFT_PH
+	bitb	$1, FRAME
+	beq	5f
+	tstb	_zp+0225		/ LIFT_DIR
+	beq	2f
+1:	movb	$1, _zp+0225		/ вверх
+	decb	r0
+	bge	5f
+	movb	_zp+0156, r1		/ LIFT_ROW
+	cmpb	r1, $0231
+	bhis	2f
+	incb	r1
+	mov	r1, -(sp)
+	jsr	pc, _lift_draw
+	tst	(sp)+
+	mov	$7, r0
+	br	5f
+2:	clrb	_zp+0225		/ вниз
+	incb	r0
+	cmpb	r0, $010
+	bne	5f
+	movb	_zp+0156, r1
+	cmpb	r1, $0111
+	beq	1b
+	decb	r1
+	mov	r1, -(sp)
+	jsr	pc, _lift_draw
+	tst	(sp)+
+	clr	r0
+5:	movb	r0, _zp+0226
+	cmpb	r0, lph
+	bne	6f
+	cmpb	_cs_gen, lgen
+	beq	9f
+6:	movb	r0, lph
+	movb	_cs_gen, lgen
+	bisb	$0176, _csd_coll	/ cs_touch(1, 6)
+	bisb	$0176, _csd_draw
+	mov	r2, -(sp)		/ r0 — 0..7
+	mov	r3, -(sp)
+	mov	$_cs+010, r1		/ CSP($3C08)
+	mov	$lt, r3
+7:	mov	(r3)+, r2
+	add	r0, r2
+	.rept	010
+	movb	(r2)+, (r1)+
+	.endr
+	cmp	r3, $lt+014
+	blo	7b
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+9:	rts	pc
+
 / void anim_7b7c(void) — $0FD3: символы $7B/$7C (DLI) и $7D/$7E — те же байты задом наперёд
 _anim_7b7c:
 	decb	_zp+0222
@@ -418,5 +480,9 @@ _anim_2f30:
 	mov	(sp)+, r2
 	rts	pc
 
+	.data
+lt:	.word	T1564, T156C, T1574, T157C, T1584, T158C
+lph:	.byte	0377			/ фаза и cs_gen последней записи глифов лифта
+lgen:	.byte	0
 	.bss
 zsav:	.=.+010

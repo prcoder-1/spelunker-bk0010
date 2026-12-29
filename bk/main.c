@@ -79,11 +79,13 @@ void level_screen(uint8_t wait)
     sound_off();
     palette(PAL_GAME);              /* $32F1: COLBK = 0 */
     vram_clear();
+#ifndef SWEEP   /* отладочной сборке не хватает места в ядре */
     atext(93 + YOFF, T(0x3457));
     atext(116 + YOFF, T(0x346F));
     atext(143 + YOFF, T(0x3487));
     atext(155 + YOFF, T(0x349F));
     wait_frames(wait ? 256 : 50);
+#endif
     vram_clear();
     render_invalidate();
 }
@@ -94,9 +96,11 @@ void victory_screen(void)
     sound_off();
     palette(PAL_GAME);              /* $3083: COLBK = 0 */
     vram_clear();
+#ifndef SWEEP
     atext(93 + YOFF, T(0x30DA));
     for (uint8_t i = 1; i < 5; ++i) atext((uint8_t)(93 + 20 * i + YOFF), T(0x30DA) + 24 * i);
     wait_frames(1280);
+#endif
     vram_clear();
     render_invalidate();
 }
@@ -116,6 +120,7 @@ char hs_txt[] = "000000";           /* D3B37: рекорд на заставке
 static void title(void)             /* $3503 */
 {
     scr_home();
+#ifndef SWEEP
     const uint8_t *sc = T(0x34FD);
     uint8_t *hs = T(0x34FA);
     uint8_t x;
@@ -135,6 +140,7 @@ static void title(void)             /* $3503 */
             break;
         }
     }
+#endif
     page(PG_PIC);
     PIC->title();
     page(PG_GAME);
@@ -199,6 +205,70 @@ void stop_restart(void)
     game_loop();
 }
 
+#ifdef SWEEP
+/* отладка: окно по всей карте (карты 0 и 2, половины 0 и 1, SROW 0..192 через 4) — игрок держится
+   на месте, бессмертен. На позицию: SW_W игровых кадров разгона, SW_N замера; в страницу 11 с
+   0120000 — кадры БК (vcnt, только БК-0011М) и выводы. Конец — 0377 0377, страница 11 остаётся */
+constexpr uint8_t SW_W = 8;
+constexpr uint8_t SW_N = 64;
+static uint8_t sw_f, sw_t0, sw_d, sw_half, sw_row, sw_map;
+uint8_t sw_hold;    /* не 0 — стоять на позиции (ставит отладчик) */
+static uint16_t sw_i;
+
+static void sw_put(uint8_t a, uint8_t b)
+{
+    page(11);
+    *(volatile uint8_t *)(0120000 + sw_i++) = a;
+    *(volatile uint8_t *)(0120000 + sw_i++) = b;
+    page(PG_GAME);
+}
+
+static void sw_frame(void)
+{
+    if (sw_f == SW_W)
+    {
+        sw_t0 = vcnt;
+        sw_d = 0;
+    }
+    if (sw_f == SW_W + SW_N && !sw_hold)
+    {
+        sw_put((uint8_t)(vcnt - sw_t0), sw_d);
+        sw_f = 0;
+        if ((sw_row += 4) > 192)
+        {
+            sw_row = 0;
+            if (++sw_half > 1)
+            {
+                sw_half = 0;
+                if (sw_map)
+                {
+                    sw_put(0377, 0377);
+                    asm volatile ("mtps $0340");
+                    page(11);
+                    for (;;) ;
+                }
+                sw_map = 2;
+                load_overlay(2);
+                for (uint8_t i = 0; i < 8; ++i) CSP(0x3C60)[i] = T(0x33FA)[i];
+                cs_touch(0x0C, 1);
+            }
+        }
+    }
+    SROW = sw_row;
+    SHALF = sw_half;
+    SCOL = sw_half ? 60 : 19;
+    VFINE = 0;
+    vscrol = 0;
+    HSCR = SCRUP = SCRDN = 0;
+    PX = PX2 = 0x80;
+    PY = P1Y = 0x58;
+    JUMP = FALL = CLIMB = TELE_T = CART_RIDE = 0;
+    GOD = 1;
+    AIR = 0x1E;
+    zp[0xAB] = zp[0xAC] = 0;
+}
+#endif
+
 static void game_loop(void)
 {
     for (;;)
@@ -211,6 +281,9 @@ static void game_loop(void)
         uint8_t late = 0, skipped = 0;
         while (!restart)
         {
+#ifdef SWEEP
+            sw_frame();
+#endif
             input_frame();
             HI->vbi();
             if (restart) break;
@@ -241,6 +314,10 @@ static void game_loop(void)
             else skipped = 0;
 #endif
             render_frame(draw);
+#ifdef SWEEP
+            if (sw_f >= SW_W) sw_d = (uint8_t)(sw_d + draw);
+            ++sw_f;
+#endif
             HI->dli();
             late = frame_end();
             sound_out();    /* на границе кадра: шаги звука ровно через 20 мс, как бы ни шёл вывод */

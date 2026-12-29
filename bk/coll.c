@@ -124,6 +124,7 @@ struct win
 {
     uint8_t s0, s1;
 };
+#if defined(HOST) || defined(PFTEST)   /* на БК — pfhit.s (collide, wnd, plh) */
 static uint8_t win(struct win *w, uint8_t top, uint8_t len)
 {
     int16_t a = (int16_t)top, b = (int16_t)(top + len - 1);
@@ -134,21 +135,7 @@ static uint8_t win(struct win *w, uint8_t top, uint8_t len)
     w->s1 = (uint8_t)b;
     return 1;
 }
-
-/* пересекаются ли a (с такта ca) и b (с такта cb), оба по 8 точек */
-static uint8_t overlap8(uint8_t a, uint8_t ca, uint8_t b, uint8_t cb)
-{
-    if (a == 0 || b == 0) return 0;
-    if (ca <= cb)
-    {
-        uint8_t d = (uint8_t)(cb - ca);
-        if (d >= 8) return 0;
-        return (uint8_t)(a & (uint8_t)(b >> d));
-    }
-    uint8_t d = (uint8_t)(ca - cb);
-    if (d >= 8) return 0;
-    return (uint8_t)(b & (uint8_t)(a >> d));
-}
+#endif
 
 enum : uint8_t { K_PF1, K_ANY, K_PF012 };
 
@@ -160,18 +147,6 @@ struct spd
     uint8_t sh, mask;
     uint8_t h;
 };
-
-static uint8_t data(const struct spd *d, uint8_t s)
-{
-    uint8_t x = d->src[s];
-    switch (d->sh)
-    {
-    case 2: x = (uint8_t)(x << 2); break;
-    case 4: x = (uint8_t)(x << 4); break;
-    default: break;
-    }
-    return (uint8_t)(x & d->mask);
-}
 
 /* есть ли точки спрайта в окне w над точками поля вида kind */
 #ifdef HOST
@@ -243,20 +218,41 @@ static uint8_t PF_HIT_C(const struct spd *d, const struct win *w, uint8_t kind)
 }
 #endif
 
-/* пересечение спрайтов a и b в общих строках окон */
+#ifdef HOST
+/* пересечение спрайтов a и b в общих строках окон; b — игрок (байт как есть), a — игрок или ракета */
 static uint8_t pl_hit(const struct spd *a, const struct win *wa, const struct spd *b, const struct win *wb)
 {
-    uint8_t ha = a->h, hb = b->h;
-    if (ha <= hb)
+    uint8_t ha = a->h, hb = b->h, d, sw = 0;
+    if (ha <= hb) d = (uint8_t)(hb - ha);
+    else
     {
-        if ((uint8_t)(hb - ha) >= 8) return 0;
+        d = (uint8_t)(ha - hb);
+        sw = 1;     /* b левее: сдвигаются данные a */
     }
-    else if ((uint8_t)(ha - hb) >= 8) return 0;
+    if (d >= 8) return 0;
     uint8_t s0 = wa->s0, s1 = wa->s1;
     if (wb->s0 > s0) s0 = wb->s0;
     if (wb->s1 < s1) s1 = wb->s1;
-    for (uint8_t s = s0; s <= s1; ++s)
-        if (overlap8(data(a, s), ha, data(b, s), hb)) return 1;
+    if (s0 > s1) return 0;
+    const uint8_t *pa = a->src + s0, *pb = b->src + s0;
+    uint8_t n = (uint8_t)(s1 - s0 + 1), m = a->mask, sh = a->sh;
+    do
+    {
+        uint8_t x = *pa++, y = *pb++;
+        if (y == 0) continue;
+        if (sh == 2) x = (uint8_t)(x << 2);
+        else if (sh == 4) x = (uint8_t)(x << 4);
+        x &= m;
+        if (x == 0) continue;
+        if (sw)
+        {
+            uint8_t t = x;
+            x = y;
+            y = t;
+        }
+        for (uint8_t k = d; k; --k) y = (uint8_t)(y >> 1);
+        if (x & y) return 1;
+    } while (--n);
     return 0;
 }
 
@@ -311,3 +307,4 @@ void collide(void)
     pf_csnap();
 #endif
 }
+#endif

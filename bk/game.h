@@ -25,6 +25,7 @@ void checkpoint(void);           /* $12FD */
 void lift2_draw(uint8_t row);     /* $3204 */
 void pickup(void);               /* $1395 */
 void lift_update(void);          /* $14AB */
+void lift_draw(uint8_t row);     /* $1513 */
 void move_joy(void);             /* $15CA */
 void move(uint8_t a);            /* $15DA */
 void draw_player(void);          /* $160F */

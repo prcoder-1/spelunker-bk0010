@@ -268,7 +268,7 @@ climb:
 }
 
 /* $1513: нарисовать платформу лифта в строках y..y+3 карты */
-static void lift_draw(uint8_t row)
+void lift_draw(uint8_t row)
 {
     LIFT_ROW = row;
     uint8_t x = 0;
@@ -276,15 +276,21 @@ static void lift_draw(uint8_t row)
     for (int8_t k = 3; k >= 0; --k, ++x)
     {
         uint16_t p = (uint16_t)(rowtab[(uint8_t)(row + k)] + 0x50);
+#ifdef HOST
         wr(p++, T(0x159A)[x]);
         wr(p++, T(0x159E)[x]);
         wr(p++, T(0x15A2)[x]);
         wr(p++, T(0x15A6)[x]);
         wr(p++, T(0x15AA)[x]);
         wr(p, T(0x15AE)[x]);
+#else   /* клетки строки не пересекают $8000 (проверено по rowtab) */
+        map_wr3(p, T(0x159A)[x], T(0x159E)[x], T(0x15A2)[x]);
+        map_wr3((uint16_t)(p + 3), T(0x15A6)[x], T(0x15AA)[x], T(0x15AE)[x]);
+#endif
     }
 }
 
+#ifdef HOST   /* на БК — hidisp.s */
 /* $14AB: лифт (оверлей 2, DLI) */
 void lift_update(void)
 {
@@ -321,6 +327,7 @@ chars:
         d[k + 0x28] = T(0x158C)[x];
     }
 }
+#endif
 
 /* $1650: спрайт из ($9D) в игрока x: байты источника 0..y-1 — в строки Y+1..Y+y */
 #ifdef HOST   /* на БК — hiasm.s */
@@ -422,6 +429,7 @@ void draw_player(void)
 }
 #endif
 
+#ifdef HOST   /* на БК — hiasm.s */
 /* $173E: ракета x высотой y+1 строк из таблицы src (2 бита на строку) */
 void missile_draw(uint8_t x, uint8_t y, uint16_t src)
 {
@@ -444,6 +452,7 @@ void missile_draw(uint8_t x, uint8_t y, uint16_t src)
         --d;
     } while (--s >= 0);
 }
+#endif
 
 /* $17B7: убрать ракету x */
 void missile_off(uint8_t x)
