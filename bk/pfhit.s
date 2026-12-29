@@ -13,14 +13,18 @@ CB = 0176200				/ ... и его разряд
 / есть ли точки спрайта d в строках окна w над точками поля вида kind (0 — PF1, 1 — любые,
 / 2 — PF0..PF2). spd: src 0, sh 2, mask 3, h 4; win: s0, s1 (s0 >= 8).
 / Смещение off клетки в спрайте для j0..j1 всегда -3..7: проверка из Си не нужна.
-/ use3 (PF012, символ без разряда 7): t12 | t3 = tany
+/ use3 (PF012, символ без разряда 7): t12 | t3 = tany. Маска — $FF (игрок, sh не действует) или
+/ часть $C0 (ракета, phm)
 _pf_hit:
 	mov	r2, -(sp)
 	mov	r3, -(sp)
 	mov	r4, -(sp)
 	mov	r5, -(sp)
 	mov	012(sp), r5		/ d
-	clr	r0
+	cmpb	3(r5), $-1
+	beq	1f
+	jmp	phm
+1:	clr	r0
 	bisb	4(r5), r0		/ h
 	mov	r0, r1
 	sub	$040, r1		/ c0
@@ -89,61 +93,9 @@ phr0n:	jmp	phr0
 	add	_wantp, r1
 	mov	r1, wrow		/ want + 48 * i0 + j0
 	mov	r1, wrow0
-	movb	016(sp), r0		/ kind
-	clrb	k012
-	mov	$040, r1		/ нужные флаги cflags
-	mov	$_t2, r2
-	tstb	r0
-	beq	2f
-	mov	$0160, r1
-	mov	$_tany, r2
-	cmpb	r0, $1
-	beq	2f
-	mov	$_t12, r2
-	cmpb	r0, $2
-	bne	2f
-	incb	k012
-2:	movb	r1, nf
-	mov	r2, tk
-	mov	r2, tk3
-	mov	(r5), r4		/ src
-	cmpb	3(r5), $-1
-	bne	3f
-	mov	r4, psb			/ игрок: байты как есть, без use3
-	br	phband
-3:	mov	$_tany, tk3
-	mov	s0v, r0			/ ракета (окно до 12 строк): (src[s] << sh) & mask — в rbuf
-	add	r0, r4
-	mov	$rbuf, r3
-	mov	r3, psb
-	sub	r0, psb
-	mov	s1v, r1
-	sub	r0, r1
-	inc	r1
-	clr	r2
-	bisb	3(r5), r2
-	com	r2
-	movb	2(r5), r5
-	cmpb	r5, $2
-	beq	4f
-	cmpb	r5, $4
-	beq	4f
-	clr	r5
-4:	clr	r0
-	bisb	(r4)+, r0
-	bit	$4, r5
-	beq	5f
-	asl	r0
-	asl	r0
-	asl	r0
-	asl	r0
-5:	bit	$2, r5
-	beq	6f
-	asl	r0
-	asl	r0
-6:	bic	r2, r0
-	movb	r0, (r3)+
-	sob	r1, 4b
+	movb	016(sp), r0
+	jsr	pc, kset
+	mov	(r5), psb		/ игрок: байты как есть, без use3
 phband:	mov	rtop, r0		/ строки r0..r1 полосы клеток
 	mov	r0, r1
 	add	$7, r1
@@ -235,6 +187,196 @@ phrc:	bicb	CB(r0), _csd_coll(r1)	/ глиф изменён игрой: флаг�
 	jsr	pc, gfl
 	movb	r2, _cflags(r0)
 	br	phcf
+
+/ r0 — kind -> nf (нужные флаги cflags), tk, tk3 (= tk), k012
+kset:	clrb	k012
+	movb	$040, nf
+	mov	$_t2, tk
+	tstb	r0
+	beq	2f
+	movb	$0160, nf
+	mov	$_tany, tk
+	cmpb	r0, $1
+	beq	2f
+	mov	$_t12, tk
+	cmpb	r0, $2
+	bne	2f
+	incb	k012
+2:	mov	tk, tk3
+	rts	pc
+
+/ ракета (r5 = d): 2 точки с такта h — 1..2 столбца клеток; (src << sh) & mask = src & (mask >> sh)
+/ со спрайтом с такта h - sh. Клетки — в том же порядке, что у игрока (cflags тем же путём)
+phmz:	jmp	phr0
+phm:	clr	r0
+	bisb	4(r5), r0		/ h
+	mov	r0, r1
+	sub	$040, r1		/ c0
+	cmp	r1, $-1
+	blt	phmz
+	cmp	r1, $0277
+	bgt	phmz
+	mov	r1, r2
+	inc	r2			/ c1
+	tst	r1
+	bge	1f
+	clr	r1
+1:	cmp	r2, $0277
+	ble	1f
+	dec	r2
+1:	asr	r1
+	asr	r1			/ j0
+	asr	r2
+	asr	r2
+	sub	r1, r2
+	mov	r2, ncol		/ 0 — один столбец, 1 — два
+	movb	2(r5), r3		/ sh: 2, 4, иначе 0
+	cmpb	r3, $2
+	beq	2f
+	cmpb	r3, $4
+	beq	2f
+	clr	r3
+2:	sub	r3, r0			/ h - sh
+	clr	r2
+	bisb	3(r5), r2
+	tst	r3
+	beq	3f
+4:	asr	r2
+	sob	r3, 4b
+3:	com	r2
+	mov	r2, mk			/ ~(mask >> sh)
+	mov	r1, r2
+	asl	r2
+	asl	r2
+	add	$043, r2
+	sub	r0, r2			/ off + 3 столбца j0
+	swab	r2
+	add	$_bsh, r2
+	mov	r2, bt0
+	movb	016(sp), r0
+	jsr	pc, kset
+	mov	(r5), srcs
+	mov	014(sp), r4		/ w
+	clr	r3
+	bisb	1(r4), r3
+	mov	r3, s1v
+	clr	r3
+	bisb	(r4), r3
+	mov	r3, r4			/ s = s0
+	add	r3, srcs		/ src + s
+	sub	$010, r3
+	clr	r2
+	bisb	_vscrol, r2
+	add	r2, r3
+	mov	r3, r2
+	bic	$0177770, r2		/ строка глифа
+	asr	r3
+	asr	r3
+	asr	r3			/ i0
+	asl	r3
+	asl	r3
+	asl	r3
+	asl	r3
+	mov	r3, r0
+	asl	r3
+	add	r0, r3
+	add	r1, r3
+	add	_wantp, r3		/ want + 48 * i0 + j0
+mband:	mov	r2, gofs
+	mov	r4, r0
+	sub	r2, r0
+	add	$7, r0			/ последняя строка полосы
+	cmp	r0, s1v
+	ble	1f
+	mov	s1v, r0
+1:	sub	r4, r0
+	inc	r0
+	mov	r0, nb
+	mov	r3, r2
+	mov	bt0, r5
+	jsr	pc, mcell
+	bne	phm1
+	tst	ncol
+	beq	2f
+	inc	r2
+	add	$02000, r5		/ off + 4
+	jsr	pc, mcell
+	bne	phm1
+2:	add	nb, r4
+	add	nb, srcs
+	cmp	r4, s1v
+	bhi	phm0
+	add	$060, r3
+	clr	r2
+	br	mband
+phm0:	jmp	phr0
+phm1:	jmp	phr1
+
+/ клетка ракеты (r2) в строках полосы; r5 — bsh столбца. Z = 0 — попадание. Портит r0, r1
+mcell:	clr	r0
+	bisb	(r2), r0
+	bic	$0177600, r0		/ c7
+	movb	CK(r0), r1
+	bitb	CB(r0), _csd_coll(r1)
+	bne	mrc
+mcf:	movb	_cflags(r0), r1
+	bitb	nf, r1
+	beq	m0
+	mov	tk, tt
+	tstb	k012
+	beq	3f
+	tstb	(r2)
+	bpl	2f
+	cmpb	r1, $0100
+	beq	m0			/ одни точки PF3
+	br	3f
+2:	mov	$_tany, tt		/ use3
+3:	asl	r0
+	asl	r0
+	asl	r0
+	add	gofs, r0
+	add	$_cs, r0		/ строки глифа
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	srcs, r1		/ строки ракеты
+	mov	nb, r3
+4:	movb	(r1)+, r2
+	bic	mk, r2
+	beq	5f
+	add	r5, r2
+	movb	(r2), r2		/ 4 точки ракеты в клетке
+	beq	5f
+	clr	r4
+	bisb	(r0), r4
+	add	tt, r4
+	bitb	(r4), r2
+	bne	6f
+5:	inc	r0
+	sob	r3, 4b
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+m0:	clr	r1
+	rts	pc
+6:	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	mov	$1, r1
+	rts	pc
+mrc:	bicb	CB(r0), _csd_coll(r1)	/ глиф изменён игрой: флаги заново (cflag)
+	mov	r0, r1
+	asl	r1
+	asl	r1
+	asl	r1
+	add	$_cs, r1
+	mov	r2, -(sp)
+	mov	r5, -(sp)
+	jsr	pc, gfl
+	movb	r2, _cflags(r0)
+	mov	(sp)+, r5
+	mov	(sp)+, r2
+	br	mcf
 
 / uint8_t glyph_fl(const uint8_t *g) — флаги символа для cflags (coll_chars)
 _glyph_fl:
@@ -373,6 +515,8 @@ wsv:	.=.+2
 tk:	.=.+2
 tk3:	.=.+2
 tt:	.=.+2
-rbuf:	.=.+014			/ строки ракеты (окно collide — 12 строк)
+mk:	.=.+2
+srcs:	.=.+2
+gofs:	.=.+2
 nf:	.=.+1
 k012:	.=.+1

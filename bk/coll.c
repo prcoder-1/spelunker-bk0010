@@ -187,6 +187,7 @@ static uint8_t PF_HIT_C(const struct spd *d, const struct win *w, uint8_t kind)
     static const uint8_t need[3] = { 0x20, 0x70, 0x70 };
     uint8_t v = vscrol, h = d->h;
     int16_t c0 = (int16_t)h - 32, c1 = (int16_t)(c0 + 7);
+    if ((d->mask & 0x3F) == 0) c1 = (int16_t)(c0 + 1);   /* ракета: 2 точки — столбцы только под ними */
     if (c1 < 0 || c0 > 191) return 0;
     if (c0 < 0) c0 = 0;
     if (c1 > 191) c1 = 191;

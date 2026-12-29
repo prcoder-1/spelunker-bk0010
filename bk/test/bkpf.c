@@ -38,8 +38,8 @@ static void fill(uint8_t *p, uint16_t n, uint16_t lim, uint8_t sparse)
 {
     for (; n; --n)
     {
-        uint16_t k = (uint16_t)(rnd() | (rnd() << 8));
-        while (k >= lim) k = (uint16_t)(k - lim);
+        uint16_t k = (uint16_t)((rnd() | (rnd() << 8)) & 2047);
+        if (k >= lim) k = (uint16_t)(k - lim);   /* lim — 1024..2047 */
         uint8_t v = rnd();
         if (sparse & 1) v &= rnd();
         if (sparse & 2) v &= rnd();
@@ -108,10 +108,14 @@ int main(void)
             d.src = pm;
             d.sh = shs[(r >> 1) & 3];
             d.mask = 0xC0;
-            if ((r & 0x18) == 0) d.mask = (uint8_t)(rnd() & 0xFE);
+            if ((r & 0x18) == 0) d.mask = (uint8_t)(rnd() & 0xC0);   /* у ракет — только $C0 и её части (pfhit.s) */
             len = 12;
         }
-        if ((r & 0xE0) == 0) len = (uint8_t)(1 + (rnd() & 31));   /* rbuf pfhit.s — до 32 строк */
+        if ((r & 0xE0) == 0)   /* короче; ракета — до 12 строк (rbuf pfhit.s, окно collide) */
+        {
+            len = (uint8_t)(1 + (rnd() & 31));
+            if (len > 12 && d.mask != 0xFF) len = 12;
+        }
         d.h = rnd();
         struct win w;
         if (win(&w, rnd(), len) == 0)
