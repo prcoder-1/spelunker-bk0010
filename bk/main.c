@@ -22,11 +22,13 @@ void timer_start(void)
 }
 
 static uint16_t tlim;   /* период кадра в отсчётах таймера */
+uint8_t ftick;          /* концы кадров (frame_end): время для ввода (input.c) */
 
 /* дождаться конца кадра; 1 — кадр уже опоздал: тогда следующий — до ближайшей границы периода
    (счётчик после нуля идёт дальше; запись в CSR грузит его из предела) */
 uint8_t frame_end(void)
 {
+    ++ftick;
     if (tve->reg & (1 << TVE_CSR_FL))
     {
         uint16_t c = *(volatile uint16_t *)REG_TVE_COUNT;
