@@ -971,11 +971,13 @@ _render_mapwr:
 	bic	$0177770, r5
 	movb	bit8(r5), r5
 	bitb	r5, anim_bits(r4)
-	beq	9f
-	bisb	r2, _amask(r3)
+	beq	8f
 	asr	r1
+	bitb	r2, _amask(r3)
+	bne	7f			/ клетка уже в amask — список строки прежний
+	bisb	r2, _amask(r3)
 	movb	$1, _arow(r1)
-	bisb	r5, _avis(r4)
+7:	bisb	r5, _avis(r4)
 	asl	r0
 	asl	r0
 	mov	r1, r4
@@ -990,6 +992,12 @@ _render_mapwr:
 	mov	(sp)+, r3
 	mov	(sp)+, r2
 	rts	pc
+8:	bitb	r2, _amask(r3)		/ неанимированный поверх анимированного: разряд снять, список заново
+	beq	9b
+	bicb	r2, _amask(r3)
+	asr	r1
+	movb	$1, _arow(r1)
+	br	9b
 
 	.data
 qb:	.byte	0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 9, 10, 11, 11, 12, 12, 13, 14, 14, 15, 16, 16, 17, 17, 18, 19

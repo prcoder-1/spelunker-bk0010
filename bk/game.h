@@ -13,6 +13,7 @@ void anim_2f30(void);            /* $0A5F */
 void hscroll_check(void);        /* $0F6A */
 void hscroll_step(void);         /* $0F91 */
 void anim_0fc6(void);            /* $0FC6 */
+void anim_66(void);              /* $106F: из anim_0fc6 (hidisp.s) */
 void anim_7b7c(void);            /* $0FD3 */
 void jump_update(void);          /* $10BA */
 void collisions(void);           /* $1147 */

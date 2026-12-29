@@ -5,7 +5,7 @@
 	.globl	_zp, _hposp, _hposm, _porta, _trig0, _pokey, _map4000
 	.globl	_hitclr, _hscroll_step, _smooth_scroll, _dl_update, _jump_update, _level_check
 	.globl	_gameover_tick, _sound_update
-	.globl	_missiles_update, _flare_update, _bat_update, _cart_update, _pickup, _anim_0fc6
+	.globl	_missiles_update, _flare_update, _bat_update, _cart_update, _pickup, _anim_66
 	.globl	_jump_start, _hscroll_check, _ghost_update, _ghost_fx_update, _sound_ch0
 	.globl	_anim_2f30, _anim_2463, _anim_2511, _anim_27bd, _anim_water, _keys, _bridge1
 	.globl	_bridge2, _dynamite_update, _doors, _blaster_update, _teleport_update
@@ -18,6 +18,7 @@
 	ATA	GO1, 0x1241
 	ATA	T3403, 0x3403		/ строки выхода с уровней
 	ATA	T1001, 0x1001		/ кадры символов $7B/$7C
+	ATA	T104F, 0x104F		/ кадры символов $07/$08
 	ATA	T0AB2, 0x0AB2		/ кадры символов $2F/$30
 	ATA	T1564, 0x1564		/ глифы лифта $01-$06 по фазам
 	ATA	T156C, 0x156C
@@ -154,11 +155,25 @@ _game_main:
 3:	jsr	pc, _bat_update
 	jsr	pc, _cart_update
 	jsr	pc, _pickup
-	tstb	_map4000		/ anim_0fc6: anim_0708 (оверлей 2) и раз в 4 кадра anim_66
+	tstb	_map4000		/ anim_0fc6 — $1021 anim_0708 (оверлей 2): символы $07/$08
+	beq	41f
+	movb	_zp+0224, r0
+	add	$2, r0
+	cmpb	r0, $020
 	bne	4f
-	bitb	$3, FRAME
+	clr	r0
+4:	movb	r0, _zp+0224
+	bic	$0177400, r0
+	add	$T104F, r0
+	mov	$_cs+070, r1		/ CSP($3C38)
+	.rept	020
+	movb	(r0)+, (r1)+
+	.endr
+	bis	$0600, _csd_coll	/ cs_touch(7, 2)
+	bis	$0600, _csd_draw
+41:	bitb	$3, FRAME		/ и раз в 4 кадра anim_66
 	bne	5f
-4:	jsr	pc, _anim_0fc6
+	jsr	pc, _anim_66
 5:	movb	JUMP, r0		/ jump_start
 	bisb	BLAST_T, r0
 	bisb	TELE_T, r0

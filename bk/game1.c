@@ -398,6 +398,7 @@ store:
     if (CART_RIDE) CART_X = y;
 }
 
+#ifdef HOST   /* на БК — в диспетчере hidisp.s */
 /* $1021: символы $07/$08 (оверлей 2) */
 static void anim_0708(void)
 {
@@ -409,9 +410,10 @@ static void anim_0708(void)
     for (uint8_t y = 0; y < 16; ++y) d[y] = p[y];
     cs_touchk(7, 2);
 }
+#endif
 
 /* $106F: символ $66 (кадр 6 берётся из байтов кода $1199) */
-static void anim_66(void)
+void anim_66(void)
 {
     uint8_t x = zp[0x93];
     if (x == 0) zp[0x93] = 6;
@@ -423,12 +425,14 @@ static void anim_66(void)
     --zp[0x93];
 }
 
+#ifdef HOST
 /* $0FC6 */
 void anim_0fc6(void)
 {
     anim_0708();
     if ((FRAME & 3) == 0) anim_66();
 }
+#endif
 
 #ifdef HOST   /* на БК — hidisp.s */
 /* $0FD3: символы $7B/$7C (DLI) */
