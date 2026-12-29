@@ -2,7 +2,7 @@
 / (сегмент 7 страницы TI) по плоскостям: байт строки l символа c — CSBKC + l*0400 + (int8)c,
 / символ, прочитанный movb со знаком, сразу служит индексом. Таблицы сегмента 7 заполняет ti_init.
 	.globl	_draw_full, _draw_dirty, _glyph_diff
-	.globl	_wantp, _dirty, _drow, _cs, _rflags, _csd_draw, _avis, _bsh, _exp4
+	.globl	_wantp, _dirty, _drow, _cs, _rflags, _csd_draw, _avis, _bsh, _exp4, _t2
 	.globl	_sdt, _rspr, _rjlo, _rjhi, _nab, _roll, _amask, _arow, _crows
 	.globl	_acol
 	.globl	_mask_shift, _amask_rect, _anim_dirty, _do_roll, _ti_present, _st_lo, _st_n, cp24e, cl24e
@@ -606,7 +606,11 @@ _glyph_diff:
 / r4 — глиф в cs, r5 — символ 0..127: строки, у которых на БК другой вид, — в cs_bk (оба варианта
 / цвета; CONV1 совпадает, когда совпал CONV0: в обоих точки 1 и 2 одного цвета). Есть такие —
 / gres |= r3. Портит r0, r1
-gcmp:	mov	r4, r1
+gcmp:	cmp	r5, $055
+	beq	gpit
+	cmp	r5, $056
+	beq	gpit
+	mov	r4, r1
 	.irp	k, 0, 1, 2, 3, 4, 5, 6, 7
 	movb	(r1)+, r0
 	cmpb	CONV0(r0), CSBKC+\k*0400(r5)
@@ -616,6 +620,38 @@ gcmp:	mov	r4, r1
 	bis	r3, gres
 1:
 	.endr
+	rts	pc
+
+/ ямы $2D, $2E: точки PF1 (обод, смертельный) не цвета земли, а синие (2) — как розовые у Atari
+gpit:	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mov	r4, r1
+	add	$010, r4
+	add	$CSBKC, r5
+1:	movb	(r1)+, r0
+	mov	r0, r2
+	bic	$0177400, r2
+	movb	_t2(r2), r2
+	movb	_exp4(r2), r2
+	bic	$0177652, r2		/ младшие разряды точек PF1: 3 -> 2
+	movb	CONV0(r0), r3
+	bic	r2, r3
+	cmpb	r3, (r5)
+	beq	2f
+	movb	r3, (r5)
+	movb	CONV1(r0), r3
+	bic	r2, r3
+	movb	r3, -0200(r5)
+	bis	4(sp), gres
+2:	add	$0400, r5
+	cmp	r1, r4
+	blo	1b
+	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
 	rts	pc
 
 / void do_roll(int16_t dy, uint8_t v, uint8_t async): рулон — поле на dy строк вверх (dy < 0 — вниз,
