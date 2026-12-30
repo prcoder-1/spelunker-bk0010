@@ -49,8 +49,9 @@ static void wait_frames(uint16_t n)
     for (; n; --n) frame_end();
 }
 
-/* строка текста ANTIC 6/7 (шрифт ПЗУ Atari: код & $3F, цвет — разряды 7..6) шрифтом БК */
-static void atext(uint8_t y, const uint8_t *t)
+/* строка текста ANTIC 6 или 7 (dbl: строки глифа вдвое) с y: шрифт ПЗУ Atari, код & $3F,
+   цвет — разряды 7..6 */
+static void atext(uint8_t y, const uint8_t *t, uint8_t dbl)
 {
     static const uint8_t col[4] = { 3, 3, 2, 1 };   /* PF0..PF3, как поле */
     char s[2];
@@ -59,8 +60,15 @@ static void atext(uint8_t y, const uint8_t *t)
     {
         uint8_t c = t[k];
         s[0] = (char)((c & 0x3F) + 32);
-        if (s[0] != ' ') text_at(VADDR(y, 8 + 2 * k), s, col[c >> 6]);
+        if (s[0] != ' ') text_at(VADDR(y - 1, 8 + 2 * k), s, col[c >> 6]);
     }
+    if (dbl)
+        for (int8_t r = 7; r >= 0; --r)     /* снизу: строка r -> 2r, 2r + 1 */
+        {
+            const volatile uint16_t *src = (const volatile uint16_t *)VADDR(y + r, 8);
+            volatile uint16_t *dst = (volatile uint16_t *)VADDR(y + 2 * r, 8);
+            for (uint8_t k = 0; k < 24; ++k) dst[k] = dst[k + 32] = src[k];
+        }
 }
 
 /* палитры БК-0011М: поле — чёрный, светло-зелёный, фиолетово-синий, красно-коричневый (земля Atari
@@ -82,10 +90,10 @@ void level_screen(uint8_t wait)
     palette(PAL_GAME);              /* $32F1: COLBK = 0 */
     vram_clear();
 #ifndef SWEEP   /* отладочной сборке не хватает места в ядре */
-    atext(93 + YOFF, T(0x3457));
-    atext(116 + YOFF, T(0x346F));
-    atext(143 + YOFF, T(0x3487));
-    atext(155 + YOFF, T(0x349F));
+    atext(93 + YOFF, T(0x3457), 0);   /* DL_343E */
+    atext(113 + YOFF, T(0x346F), 1);
+    atext(143 + YOFF, T(0x3487), 0);
+    atext(155 + YOFF, T(0x349F), 0);
     wait_frames(wait ? 256 : 50);
 #endif
     vram_clear();
@@ -99,8 +107,7 @@ void victory_screen(void)
     palette(PAL_GAME);              /* $3083: COLBK = 0 */
     vram_clear();
 #ifndef SWEEP
-    atext(93 + YOFF, T(0x30DA));
-    for (uint8_t i = 1; i < 5; ++i) atext((uint8_t)(93 + 20 * i + YOFF), T(0x30DA) + 24 * i);
+    for (uint8_t i = 0; i < 5; ++i) atext((uint8_t)(93 + 20 * i + YOFF), T(0x30DA) + 24 * i, 0);
     wait_frames(1280);
 #endif
     vram_clear();

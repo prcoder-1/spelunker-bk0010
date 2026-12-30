@@ -13,7 +13,6 @@ OUT=bin/smk
 B=build/smk
 BIN=$(OUT)/$(PROJECT).BIN
 IMG=$(OUT)/$(PROJECT)_V$(VERSION).IMG
-ROMS=$(HOME)/claude-experiments/bk0010-emulator/roms
 
 CC=pdp11-aout-gcc
 AS=pdp11-aout-as
@@ -79,9 +78,10 @@ gen/colltab.c: tools/mkcoll.py
 	python3 -I tools/mkcoll.py $@ gen/RENDER.DAT
 gen/RENDER.DAT gen/anim.h: gen/colltab.c
 
-# шрифт уже лежит в font.s; пересоздать — make font
+# шрифт уже лежит в font.s; пересоздать — make font (ПЗУ ОС Atari XL/XE)
+ATARI_OS?=$(HOME)/emulators/atari/roms/ATARIXL.ROM
 font:
-	python3 tools/mkfont.py $(ROMS)/monit10.rom font.s
+	python3 tools/mkfont.py $(ATARI_OS) font.s
 
 $(B)/kernel.out: $(KERNEL_OBJ) kernel.ld
 	$(LD) -T kernel.ld -Map $(B)/kernel.map -o $@ $(KERNEL_OBJ) $(LIBGCC)
