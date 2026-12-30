@@ -14,11 +14,7 @@
 #endif
 
 #if defined(HOST) || defined(PFTEST)
-/* символы, глифы которых меняет игра (вывод отслеживает их клетки); тот же список — в tools/mkcoll.py */
-const uint8_t anim_chars[NANIM] = {
-    1, 2, 3, 4, 5, 6, 7, 8, 0x0C, 0x1A, 0x1B, 0x1C, 0x1D, 0x2F, 0x30,
-    0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B,
-    0x5D, 0x5E, 0x5F, 0x66, 0x75, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F };
+const uint8_t anim_chars[NANIM] = { ANIM_CHARS };
 uint8_t isanim[128];
 
 /* точки байта глифа (4 бита, бит 3 — левая): значения 2; 1|2; любые (и 3 — для стенда;

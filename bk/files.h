@@ -7,7 +7,6 @@
  * LOGIC1/2 — таблицы образа Atari для HI, RENDER — таблицы TI, INTRO — картинка заставки,
  * MAP1 и MAP2 — карты оверлеев Atari 0 (уровни 1–3) и 2 (уровни 4–6): A и B — $4000-$7FFF,
  * C — $8000-$97FF со шрифтом строки состояния и набором символов.
- * Данные, упакованные pack.py, добавлять его макросом: #include "gen/mus.h" и MUS_FILES.
  */
 #include "gen/img.h"
 #define FILES {"LOGIC1.OVL", PG_GAME, 0120000}, {"LOGIC2.OVL", PG_GAME, 0150000}, \

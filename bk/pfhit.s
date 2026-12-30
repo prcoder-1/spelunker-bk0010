@@ -2,11 +2,9 @@
 / БК — test/bkpf.c (make -C test bkpf).
 	.globl	_pf_hit, _pf_hit1, _pf_cchk, _pf_csnap, _c1ok, _collide, _coll, _hposm, _pm
 	.globl	_zk, _hposp, _wgen, _pmgen
-ZK = _zk - 0152			/ zp для TI: зеркало $6A..$A2 в ядре (HI->rprep)
 	.globl	_bsh, _wantp, _cs, _vscrol, _t2, _t12, _tany, _cflags, _csd_coll, _glyph_fl
-
-CK = 0176000				/ сегмент 7 страницы TI: символ -> байт csd_coll (ti_init)
-CB = 0176200				/ ... и его разряд
+	.include "defs.inc"
+	.include "gen/zp.inc"
 
 	.text
 / uint8_t pf_hit(const struct spd *d, const struct win *w, uint8_t kind) — как в coll.c (HOST):
@@ -406,7 +404,7 @@ gfl:	clr	r2
 _pf_hit1:
 	tstb	_c1ok
 	beq	1f
-	cmpb	ZK+0152, c1key
+	cmpb	ZK+PY, c1key
 	bne	1f
 	cmpb	_hposp+1, c1key+1
 	bne	1f
@@ -418,7 +416,7 @@ _pf_hit1:
 	bne	1f
 	movb	c1key+5, r0
 	rts	pc
-1:	movb	ZK+0152, c1key
+1:	movb	ZK+PY, c1key
 	movb	_hposp+1, c1key+1
 	movb	_vscrol, c1key+2
 	movb	_wgen, c1key+3
@@ -496,7 +494,7 @@ _collide:
 	mov	r5, -(sp)
 	jsr	pc, _pf_cchk
 	clrb	have0
-	movb	ZK+0152, r0		/ P0 и P1 — по Y игрока, 25 строк
+	movb	ZK+PY, r0		/ P0 и P1 — по Y игрока, 25 строк
 	mov	$030, r1
 	mov	$w0, r5
 	jsr	pc, wnd
@@ -514,7 +512,7 @@ _collide:
 	bisb	$2, _coll+5
 1:	bitb	$4, _coll+015		/ P1PL & 4: P2
 	bne	2f
-	movb	ZK+0154, r0
+	movb	ZK+P2Y, r0
 	mov	$025, r1
 	mov	$w2, r5
 	jsr	pc, wnd
@@ -526,7 +524,7 @@ _collide:
 	bisb	$4, _coll+015
 2:	bitb	$010, _coll+015		/ P1PL & 8: P3
 	bne	20f
-	movb	ZK+0155, r0
+	movb	ZK+P3Y, r0
 	mov	$031, r1
 	mov	$w3, r5
 	jsr	pc, wnd
@@ -538,7 +536,7 @@ _collide:
 	bisb	$010, _coll+015
 20:	tstb	_coll+1			/ M1PF
 	bne	30f
-	movb	ZK+0240, r0
+	movb	ZK+MYS+1, r0
 	mov	$013, r1
 	mov	$wm, r5
 	jsr	pc, wnd
@@ -555,7 +553,7 @@ _collide:
 	bisb	$1, _coll+1
 30:	mov	$2, cn			/ M2, M3
 31:	mov	cn, r4
-	movb	ZK+0237(r4), r0
+	movb	ZK+MYS(r4), r0
 	mov	$013, r1
 	mov	$wm, r5
 	jsr	pc, wnd

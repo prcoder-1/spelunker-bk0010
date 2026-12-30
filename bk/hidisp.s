@@ -1,6 +1,7 @@
 / Диспетчер кадра (оверлей HI): game_vbi, game_main, game_dli — порядок и действия как в
 / game3.c (Си-версии — под HOST, для стенда), но первая проверка процедуры — здесь, до вызова
 	.include "gen/img.inc"
+	.include "gen/zp.inc"
 	.globl	_game_vbi, _game_main, _game_dli, _main_frame
 	.globl	_zp, _hposp, _hposm, _porta, _trig0, _pokey, _map4000
 	.globl	_hitclr, _hscroll_step, _smooth_scroll, _dl_update, _jump_update, _level_check
@@ -27,36 +28,7 @@
 	ATA	T1584, 0x1584
 	ATA	T158C, 0x158C
 
-FRAME = _zp+0140
-AIR = _zp+0141
-PX = _zp+0146
-P2X = _zp+0150
-P3X = _zp+0151
-HSCR = _zp+0166
-SCRUP = _zp+0167
-SCRDN = _zp+0170
-JOY = _zp+0173
-TRIG = _zp+0174
-CART_ON = _zp+0204
-CART_RIDE = _zp+0206
-JUMP = _zp+0227
-MXS2 = _zp+0245
-MXS3 = _zp+0246
-ZAC = _zp+0254
-KEY = _zp+0270
-KEY_NEW = _zp+0271
-PAUSE = _zp+0273
-DYN_T = _zp+0276
-FLASH_T = _zp+0304
-GH_FX_T = _zp+0311
-LEVEL = _zp+0312
-BLAST_T = _zp+0320
-SCRIPT = _zp+0321
-TELE_T = _zp+0324
-FLARE = _zp+0330
-WIN_T = _zp+0337
-HIT_CLR = _zp+0341
-DEAD_T = _zp+0351
+ZAC = _zp+0254				/ старший байт адреса клетки пробы ($AB/$AC)
 
 / zp[$E2..$E8] — временные процедур: VBI и DLI их сохраняют
 .macro ZSAVE
@@ -76,39 +48,39 @@ DEAD_T = _zp+0351
 / void game_vbi(void) — $2B65
 _game_vbi:
 	ZSAVE
-	tstb	HIT_CLR
+	tstb	_zp+HIT_CLR
 	beq	1f
-	clrb	HIT_CLR
+	clrb	_zp+HIT_CLR
 	jsr	pc, _hitclr
-1:	tstb	HSCR
+1:	tstb	_zp+HSCR
 	beq	2f
 	jsr	pc, _hscroll_step
-2:	movb	PX, r0
+2:	movb	_zp+PX, r0
 	movb	r0, _hposp
 	movb	r0, _hposp+1
-	movb	P2X, _hposp+2
-	movb	P3X, _hposp+3
-	movb	HSCR, r0
+	movb	_zp+P2X, _hposp+2
+	movb	_zp+P3X, _hposp+3
+	movb	_zp+HSCR, r0
 	decb	r0
 	cmpb	r0, $047
 	bhis	3f
 	jsr	pc, _dl_update		/ шаги перехода: логика стоит
 	jsr	pc, _sound_update
 	br	9f
-3:	tstb	PAUSE
+3:	tstb	_zp+PAUSE
 	bne	5f
-	movb	SCRUP, r0
-	bisb	SCRDN, r0
+	movb	_zp+SCRUP, r0
+	bisb	_zp+SCRDN, r0
 	beq	4f
 	jsr	pc, _smooth_scroll
 4:	jsr	pc, _dl_update
-	tstb	JUMP
+	tstb	_zp+JUMP
 	beq	41f
 	jsr	pc, _jump_update
-41:	incb	FRAME
-	movb	_porta, JOY
-	movb	_trig0, TRIG
-5:	movb	LEVEL, r0		/ level_check: на уровне — только в строке выхода
+41:	incb	_zp+FRAME
+	movb	_porta, _zp+JOY
+	movb	_trig0, _zp+TRIG
+5:	movb	_zp+LEVEL, r0	/ level_check: на уровне — только в строке выхода
 	beq	51f
 	bic	$0177400, r0
 	cmpb	ZAC, T3403(r0)
@@ -119,16 +91,16 @@ _game_vbi:
 	jsr	pc, _gameover_tick
 	tstb	GO1
 	bne	7f
-6:	tstb	KEY_NEW
+6:	tstb	_zp+KEY_NEW
 	beq	7f
-	cmpb	KEY, $034
+	cmpb	_zp+KEY, $KB_PAUSE
 	bne	7f
-	clrb	KEY_NEW
-	movb	PAUSE, r0
+	clrb	_zp+KEY_NEW
+	movb	_zp+PAUSE, r0
 	mov	$1, r1
 	xor	r1, r0
-	movb	r0, PAUSE
-7:	tstb	PAUSE
+	movb	r0, _zp+PAUSE
+7:	tstb	_zp+PAUSE
 	beq	9f
 	tstb	GO0
 	bne	9f
@@ -141,15 +113,15 @@ _game_vbi:
 
 / void game_main(void) — $2AFF: тело главного цикла, если FRAME сменился
 _game_main:
-	cmpb	FRAME, _main_frame
+	cmpb	_zp+FRAME, _main_frame
 	bne	1f
 	rts	pc
-1:	movb	FRAME, _main_frame
-	movb	MXS2, r0
-	bisb	MXS3, r0
+1:	movb	_zp+FRAME, _main_frame
+	movb	_zp+MXS+2, r0
+	bisb	_zp+MXS+3, r0
 	beq	2f
 	jsr	pc, _missiles_update
-2:	tstb	FLARE
+2:	tstb	_zp+FLARE
 	beq	3f
 	jsr	pc, _flare_update
 3:	jsr	pc, _bat_update
@@ -171,29 +143,29 @@ _game_main:
 	.endr
 	bis	$0600, _csd_coll	/ cs_touch(7, 2)
 	bis	$0600, _csd_draw
-41:	bitb	$3, FRAME		/ и раз в 4 кадра anim_66
+41:	bitb	$3, _zp+FRAME	/ и раз в 4 кадра anim_66
 	bne	5f
 	jsr	pc, _anim_66
-5:	movb	JUMP, r0		/ jump_start
-	bisb	BLAST_T, r0
-	bisb	TELE_T, r0
-	bisb	CART_RIDE, r0
-	bisb	WIN_T, r0
+5:	movb	_zp+JUMP, r0	/ jump_start
+	bisb	_zp+BLAST_T, r0
+	bisb	_zp+TELE_T, r0
+	bisb	_zp+CART_RIDE, r0
+	bisb	_zp+WIN_T, r0
 	bne	6f
 	jsr	pc, _jump_start
-6:	tstb	HSCR
+6:	tstb	_zp+HSCR
 	bne	7f
 	jsr	pc, _hscroll_check
-7:	movb	CART_ON, r0
-	bisb	DEAD_T, r0
+7:	movb	_zp+CART_ON, r0
+	bisb	_zp+DEAD_T, r0
 	bne	8f
 	jsr	pc, _ghost_update
-8:	tstb	GH_FX_T
+8:	tstb	_zp+GH_FX_T
 	beq	10f
 	jsr	pc, _ghost_fx_update
 10:	jsr	pc, _sound_update
 	jsr	pc, _sound_ch0
-	movb	FRAME, r0		/ anim_2f30: (FRAME + 1) & 7 == 0
+	movb	_zp+FRAME, r0	/ anim_2f30: (FRAME + 1) & 7 == 0
 	incb	r0
 	bitb	$7, r0
 	bne	11f
@@ -201,61 +173,61 @@ _game_main:
 11:	tstb	_map4000
 	beq	12f
 	jsr	pc, _anim_2463
-12:	bitb	$3, FRAME
+12:	bitb	$3, _zp+FRAME
 	bne	13f
 	jsr	pc, _anim_2511
 	jsr	pc, _anim_27bd
 	jsr	pc, _anim_water
-13:	tstb	KEY_NEW
+13:	tstb	_zp+KEY_NEW
 	beq	14f
 	jsr	pc, _keys
-14:	bitb	$3, FRAME		/ bridge1, bridge2 (оверлей 2)
+14:	bitb	$3, _zp+FRAME	/ bridge1, bridge2 (оверлей 2)
 	bne	15f
 	tstb	_map4000
 	beq	15f
 	jsr	pc, _bridge1
 	jsr	pc, _bridge2
-15:	tstb	DYN_T
+15:	tstb	_zp+DYN_T
 	beq	16f
 	jsr	pc, _dynamite_update
 16:	jsr	pc, _doors
-	tstb	WIN_T			/ air_update: воздух убывает раз в 128 кадров
+	tstb	_zp+WIN_T	/ air_update: воздух убывает раз в 128 кадров
 	bne	17f
-	tstb	AIR
+	tstb	_zp+AIR
 	beq	17f
-	bitb	$0177, FRAME
+	bitb	$0177, _zp+FRAME
 	bne	17f
-	decb	AIR
-17:	tstb	BLAST_T
+	decb	_zp+AIR
+17:	tstb	_zp+BLAST_T
 	beq	18f
 	jsr	pc, _blaster_update
-18:	tstb	JUMP			/ teleport_update: идёт или запертая дверь $79F1/$77E4
+18:	tstb	_zp+JUMP	/ teleport_update: идёт или запертая дверь $79F1/$77E4
 	bne	20f
-	tstb	TELE_T
+	tstb	_zp+TELE_T
 	bne	19f
 	cmpb	ZAC, $0171
 	beq	19f
 	cmpb	ZAC, $0167
 	bne	20f
 19:	jsr	pc, _teleport_update
-20:	movb	SCRIPT, r0
+20:	movb	_zp+SCRIPT, r0
 	beq	21f
 	cmpb	r0, $2
 	beq	21f
 	jsr	pc, _script_update
 21:	jsr	pc, _status_update
-	tstb	DEAD_T
+	tstb	_zp+DEAD_T
 	beq	22f
 	jsr	pc, _respawn_tick
-22:	cmpb	DYN_T, $1		/ flash_update
+22:	cmpb	_zp+DYN_T, $1	/ flash_update
 	beq	23f
-	tstb	FLASH_T
+	tstb	_zp+FLASH_T
 	beq	24f
 23:	jsr	pc, _flash_update
 24:	tstb	_map4000
 	beq	25f
 	jsr	pc, _sound_ch1
-25:	tstb	WIN_T
+25:	tstb	_zp+WIN_T
 	beq	26f
 	jsr	pc, _victory_update
 26:	rts	pc
@@ -267,29 +239,29 @@ _game_dli:
 	mov	r0, _hposp+2
 	mov	r0, _hposm
 	mov	r0, _hposm+2
-	tstb	PAUSE
+	tstb	_zp+PAUSE
 	bne	9f
-	movb	HSCR, r0
+	movb	_zp+HSCR, r0
 	decb	r0
 	cmpb	r0, $047
 	blo	9f
 	ZSAVE
 	tstb	_map4000		/ lift2_update (оверлей 0)
 	bne	1f
-	tstb	TELE_T
+	tstb	_zp+TELE_T
 	bne	1f
 	jsr	pc, _lift2_update
 1:	tstb	_map4000
 	beq	2f
 	jsr	pc, _lift_update
-2:	bitb	$3, FRAME
+2:	bitb	$3, _zp+FRAME
 	bne	3f
 	jsr	pc, _anim_7b7c
-3:	tstb	TELE_T
+3:	tstb	_zp+TELE_T
 	bne	4f
 	jsr	pc, _probe_env
-4:	movb	TELE_T, r0
-	bisb	CART_RIDE, r0
+4:	movb	_zp+TELE_T, r0
+	bisb	_zp+CART_RIDE, r0
 	bne	5f
 	jsr	pc, _player_anim
 5:	jsr	pc, _collisions
@@ -332,10 +304,10 @@ _anim_water:
 	mov	r2, -(sp)
 	mov	$_cs+0320, r1		/ CSP($3CD0)
 	mov	$3, r0
-1:	decb	_zp+0142(r0)		/ WAVE[x]
+1:	decb	_zp+WAVE(r0)	/ WAVE[x]
 	bpl	2f
-	movb	$017, _zp+0142(r0)
-2:	movb	_zp+0142(r0), r2
+	movb	$017, _zp+WAVE(r0)
+2:	movb	_zp+WAVE(r0), r2
 	asl	r2
 	mov	_wavp(r2), r2
 	.rept	010
@@ -392,15 +364,15 @@ cprev:	add	$020, r2
 / void lift_update(void) — $14AB: платформа-лифт (оверлей 2). Глифы $01-$06 пишутся, только если
 / сменилась фаза или cs (cs_gen): в остальных кадрах игра записала бы те же байты
 _lift_update:
-	movb	_zp+0226, r0		/ x = LIFT_PH
-	bitb	$1, FRAME
+	movb	_zp+LIFT_PH, r0	/ x = LIFT_PH
+	bitb	$1, _zp+FRAME
 	beq	5f
-	tstb	_zp+0225		/ LIFT_DIR
+	tstb	_zp+LIFT_DIR
 	beq	2f
-1:	movb	$1, _zp+0225		/ вверх
+1:	movb	$1, _zp+LIFT_DIR	/ вверх
 	decb	r0
 	bge	5f
-	movb	_zp+0156, r1		/ LIFT_ROW
+	movb	_zp+LIFT_ROW, r1
 	cmpb	r1, $0231
 	bhis	2f
 	incb	r1
@@ -409,11 +381,11 @@ _lift_update:
 	tst	(sp)+
 	mov	$7, r0
 	br	5f
-2:	clrb	_zp+0225		/ вниз
+2:	clrb	_zp+LIFT_DIR	/ вниз
 	incb	r0
 	cmpb	r0, $010
 	bne	5f
-	movb	_zp+0156, r1
+	movb	_zp+LIFT_ROW, r1
 	cmpb	r1, $0111
 	beq	1b
 	decb	r1
@@ -421,7 +393,7 @@ _lift_update:
 	jsr	pc, _lift_draw
 	tst	(sp)+
 	clr	r0
-5:	movb	r0, _zp+0226
+5:	movb	r0, _zp+LIFT_PH
 	cmpb	r0, lph
 	bne	6f
 	cmpb	_cs_gen, lgen
@@ -468,9 +440,9 @@ _anim_7b7c:
 
 / void anim_2f30(void) — $0A5F: символы $2F/$30
 _anim_2f30:
-	movb	_zp+0161, r0		/ ANIM71 += $11
+	movb	_zp+ANIM71, r0	/ ANIM71 += $11
 	add	$021, r0
-	movb	r0, _zp+0161
+	movb	r0, _zp+ANIM71
 	mov	r0, r1
 	bic	$0177760, r1
 	asl	r1

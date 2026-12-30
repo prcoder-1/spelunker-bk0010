@@ -80,7 +80,7 @@ extern uint8_t zp[256];
 #define ABOVE     zp[0xB5]
 #define ABOVE_C   zp[0xB6]
 #define FALL      zp[0xB7]
-#define KEY       zp[0xB8]  /* KBCODE последней клавиши */
+#define KEY       zp[0xB8]  /* KBCODE последней клавиши (KB_*) */
 #define KEY_NEW   zp[0xB9]
 #define GOD       zp[0xBA]  /* нигде не пишется: всегда 0 */
 #define PAUSE     zp[0xBB]
@@ -107,6 +107,9 @@ extern uint8_t zp[256];
 #define WIN_T     zp[0xDF]
 #define HIT_CLR   zp[0xE1]
 #define DEAD_T    zp[0xE9]
+
+/* KBCODE Atari, на которые отвечает игра (KEY) */
+enum : uint8_t { KB_PAUSE = 0x1C, KB_BLASTER = 0x21, KB_FLARE = 0x38, KB_DYNAMITE = 0x3A };
 
 /* ---------------------------------------------------------------- память */
 extern uint8_t pm[0x500];   /* P/M $9B00-$9FFF: ракеты, P0, P1, P2, P3 */
@@ -163,6 +166,8 @@ extern uint8_t map4000;     /* копия байта карты $4000 (флаг 
 void map_wr(uint16_t a, uint8_t v);
 void map_wr3(uint16_t a, uint8_t v0, uint8_t v1, uint8_t v2);   /* a..a+2 (не $4000, одна страница) */
 
+/* слово таблицы образа (младший байт первый): адрес Atari */
+#define TW(a, i) ((uint16_t)(T(a)[i] | (T(a)[(i) + 1] << 8)))
 /* DL_Game: LMS строки i — DLG(1 + 3 * i) */
 #define DLG(i) (T(0x2A96)[i])
 

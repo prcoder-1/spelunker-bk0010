@@ -1,5 +1,5 @@
 /*
- * Загрузка файлов игры (files.h) в страницы СМК-512 (TARGET=smk).
+ * Загрузка файлов игры (files.h) в страницы СМК-512.
  *
  * Файлы читаются EMT 36 в раскладке, в которой запущена игра (БК-0010 — Std10,
  * БК-0011М — Std11, страница 0; под ДОС там её резидент с обработчиком EMT 36),
@@ -62,7 +62,7 @@ void load_all()
 {
     smk_home = smk_probe();
     if (!smk_home) fail("NEED SMK-512");
-    // ДОЗУ 128К (код модели в 0167776) — не СМК-512
+    /* ДОЗУ 128К (код модели в 0167776) — не СМК-512 */
     uint16_t model = *(volatile uint16_t *)0167776 & 0177400;
     if (model >= 0176000 && model <= 0177000) fail("NEED SMK-512 (512K)");
     for (volatile uint16_t *q = (volatile uint16_t *)RP_VRAM; q < (volatile uint16_t *)0100000; ++q) *q = 0;
@@ -79,10 +79,13 @@ void load_all()
         page(f->page);
         copy((uint8_t *)f->addr, LOAD_BUF, len);
         smk_set(smk_home);
-        // полоса прогресса
-        volatile uint8_t *bar = (volatile uint8_t *)(RP_VRAM + 62 * 64 + 4);
+        volatile uint8_t *bar = (volatile uint8_t *)(RP_VRAM + 62 * 64 + 4);   /* полоса прогресса */
         uint16_t w = (uint16_t)((i + 1) * 56u / total);
-        for (uint16_t k = 0; k < w; ++k) bar[k] = 0377, bar[k + 64] = 0377;
+        for (uint16_t k = 0; k < w; ++k)
+        {
+            bar[k] = 0377;
+            bar[k + 64] = 0377;
+        }
         rp_text(48, "            ");
     }
     vram_clear();

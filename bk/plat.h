@@ -18,6 +18,12 @@ void render_frame(uint8_t draw);
 /** @brief Дочитать видимую карту, если сдвинулась (по шагу дешевле, чем всю сразу) */
 void render_fetch(void);
 
+/** @brief Запустить отсчёт кадра таймером ВИ1 (main.c) */
+void timer_start(void);
+/** @brief Дождаться конца кадра (main.c); 1 — кадр опоздал */
+uint8_t frame_end(void);
+extern uint8_t ftick;         /**< концы кадров (frame_end): время для ввода */
+
 /** @brief Ввод кадра: porta, trig0, клавиши -> $B8/$B9 */
 void input_frame(void);
 extern uint8_t kdir;          /**< направление от стрелок (биты PORTA, 1 — нажато) */
@@ -25,6 +31,8 @@ extern uint8_t kdir;          /**< направление от стрелок (�
 void input_init(void);
 /** @brief Регистры POKEY -> AY (sound_frame в оверлее PIC; страница — как была) */
 void sound_out(void);
+/** @brief Регистры POKEY (и раскладку pokey[9]) в 0 */
+void pokey_clear(void);
 /** @brief Тишина: регистры POKEY в 0 и в AY */
 void sound_off(void);
 

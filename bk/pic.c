@@ -8,9 +8,6 @@
 #include "plat.h"
 #include "atari.h"
 
-void timer_start(void);   /* main.c */
-uint8_t frame_end(void);
-
 extern char hs_txt[];   /* main.c: рекорд */
 
 #define STR_(x) #x
@@ -257,7 +254,7 @@ void pic_wait(uint8_t init)
         mus_frame();
         sound_out();
         input_frame();
-        if (KEY_NEW && KEY == 0x21) break;      /* пробел, кнопка 2 */
+        if (KEY_NEW && KEY == KB_BLASTER) break;   /* пробел, кнопка 2 */
         if (trig0 || kdir) held = 0;            /* прыжок от стрелки — не кнопка 1 */
         else if (!held) break;
     }

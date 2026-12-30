@@ -8,31 +8,8 @@
 	.globl	_mask_shift, _amask_rect, _anim_dirty, _do_roll, _ti_present, _st_lo, _st_n, cp24e, cl24e
 	.globl	_rpost, _sroll, _stage_dirty, _stg, _stgf, _lb, _lbf, _lbn, _lbd, _lb_out
 
-CSBK = 0170000				/ 8 плоскостей по 0400
-CSBKC = CSBK + 0200
-PPMC = 0174200				/ P0+P1: маска точек по (int8)((d0 << 4) | d1)
-PPCC = 0174600				/ ... их цвета
-CONV0 = 0175200				/ байт глифа (со знаком) -> байт БК: таблица сдвинута на 128
-CONV1 = 0175600				/ ... для инверсного символа (PF3)
-CK = 0176000				/ символ & 0177 -> номер байта маски (c >> 3)
-CB = 0176200				/ ... и разряд в нём
-ISA = 0176400				/ (int8)символ + 0200 -> анимированный ли (не 0)
-VRAM = 040000
-YOFF = 2
-RF_FULL = 2
+	.include "defs.inc"
 STGN = 0500				/ байт в _stg (screen.c)
-/ запись sdt (struct sd в ti.c)
-SD_Y0 = 0
-SD_Y1 = 1
-SD_H = 2
-SD_BIT = 3
-SD_J0 = 4
-SD_J1 = 5
-SD_NF = 6
-SD_PAIR = 7
-SD_DATA = 010
-SD_SIZE = 014
-NSPR = 6
 
 	.text
 / строка поля r5: строки глифа l0..l0+nl-1 на строках развёртки sa..sb, адрес экрана rbase;

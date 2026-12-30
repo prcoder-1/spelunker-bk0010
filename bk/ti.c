@@ -16,8 +16,6 @@
 #pragma GCC optimize("no-inline-functions-called-once", "no-inline-small-functions")
 #endif
 
-#define VRAM ((volatile uint8_t *)040000)
-
 /* цвета БК (палитра 9: 1 светло-зелёный, 2 фиолетово-синий, 3 красно-коричневый) для пикселей
    поля: фон, PF0 ($26 — земля), PF1 ($48: красного в палитре нет; у ям $2D, $2E — 2, gpit в tiasm.s),
    PF2 ($76), PF3 ($B8) */
@@ -27,7 +25,7 @@ enum { SP_P0 = 2, SP_P1 = 3, SP_P01 = 1, SP_P2 = 1, SP_CART = 3, SP_P3 = 1 };
 
 static const uint8_t fill[4] = { 0, 0125, 0252, 0377 };
 
-/* сегмент 7 страницы TI (tiasm.s): глифы в формате БК по плоскостям, цвета P0+P1, перевод байтов;
+/* сегмент 7 страницы TI (адреса — и в defs.inc): глифы в формате БК по плоскостям, цвета P0+P1, перевод байтов;
    таблицы с PPM — файл RENDER.DAT (tools/mkcoll.py: те же pfcol и SP_*) */
 #define CS_BK ((uint16_t *)0170000)
 #define PPM ((uint8_t *)0174000)

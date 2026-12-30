@@ -5,6 +5,7 @@
 #include "plat.h"
 #include "ti.h"
 #include "hi.h"
+#include "gen/anim.h"
 
 uint8_t want[24 * 48 + 2 + 2 * 48] __attribute__((aligned(2)));   /* и буфер page_copy (словами) */
 uint8_t *wantp = want + 48;     /* строка 0 видимой карты (fetch: запас 48 байт по краям) */
@@ -156,10 +157,8 @@ void rows_move(uint8_t *m, uint8_t *r, int8_t k)
 }
 
 
-/* анимированные символы (ANIM в tools/mkcoll.py): crows есть только у них */
-static const uint8_t anim_ch[37] = { 1, 2, 3, 4, 5, 6, 7, 8, 0x0C, 0x1A, 0x1B, 0x1C, 0x1D, 0x2F, 0x30,
-    0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B,
-    0x5D, 0x5E, 0x5F, 0x66, 0x75, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F };
+/* crows есть только у анимированных символов */
+static const uint8_t anim_ch[NANIM] = { ANIM_CHARS };
 
 /* crows: новая строка i — старая i + k */
 void crows_move(int8_t k)

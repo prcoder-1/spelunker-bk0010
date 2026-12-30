@@ -80,6 +80,6 @@ void load_overlay(uint8_t n)
     asm volatile ("mtps _psw_run" ::: "memory");
     ++cs_gen;
     map4000 = (map_rd)(0x4000);
-    for (uint8_t i = 0; i < 10; ++i) pokey[i] = 0;
+    pokey_clear();
     render_invalidate();
 }

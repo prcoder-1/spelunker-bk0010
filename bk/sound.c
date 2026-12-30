@@ -6,8 +6,13 @@
 
 uint8_t snd_dyn;    /* PIC: громкость пульсирует — переводить каждый кадр */
 
-void sound_off(void)
+void pokey_clear(void)
 {
     for (uint8_t i = 0; i < 10; ++i) pokey[i] = 0;
+}
+
+void sound_off(void)
+{
+    pokey_clear();
     sound_out();
 }

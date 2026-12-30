@@ -2,26 +2,8 @@
 / строки поля со спрайтами (rspr, rjlo, rjhi), отметки клеток под спрайтами в dirty.
 	.globl	_spr_all, _mark_spr, _mark_span
 	.globl	_sp, _sdt, _mdat, _rspr, _rjlo, _rjhi, _dirty, _drow, _zk, _pm, _pmchg, _hposp, _hposm, _colpm
-ZK = _zk - 0152			/ zp для TI: зеркало $6A..$A2 в ядре (HI->rprep)
-
-/ struct spr
-SP_Y0 = 0
-SP_Y1 = 1
-SP_H = 2
-SP_J0 = 3
-SP_J1 = 4
-SP_SUM = 6
-/ struct sd
-SD_Y0 = 0
-SD_Y1 = 1
-SD_H = 2
-SD_BIT = 3
-SD_J0 = 4
-SD_J1 = 5
-SD_NF = 6
-SD_PAIR = 7
-SD_DATA = 010
-SD_SIZE = 014
+	.include "defs.inc"
+	.include "gen/zp.inc"
 / запись sprp: ... плоскости PMC_*, годен ли sp[n], его Y окна и HPOS
 SC_BIT = 016
 SC_OK = 017
@@ -480,17 +462,17 @@ mspan:	movb	$1, _drow(r0)
 	.data
 / окна спрайтов: адрес top, len, адрес HPOS, ширина, данные a, пара (b = a + 0400), ~маска | $FF00
 / ... плоскости, годен, Y, HPOS
-sprp:	.word	ZK+0152, 031, _hposp, 010, _pm+0400, 1, 0177400
+sprp:	.word	ZK+PY, 031, _hposp, 010, _pm+0400, 1, 0177400
 	.byte	6, 0, 0, 0
-	.word	ZK+0154, 026, _hposp+2, 010, _pm+01400, 0, 0177400
+	.word	ZK+P2Y, 026, _hposp+2, 010, _pm+01400, 0, 0177400
 	.byte	010, 0, 0, 0
-	.word	ZK+0155, 032, _hposp+3, 010, _pm+02000, 0, 0177400
+	.word	ZK+P3Y, 032, _hposp+3, 010, _pm+02000, 0, 0177400
 	.byte	020, 0, 0, 0
-	.word	ZK+0240, 014, _hposm+1, 2, _pm, 0, 0177763
+	.word	ZK+MYS+1, 014, _hposm+1, 2, _pm, 0, 0177763
 	.byte	1, 0, 0, 0
-	.word	ZK+0241, 014, _hposm+2, 2, _pm, 0, 0177717
+	.word	ZK+MYS+2, 014, _hposm+2, 2, _pm, 0, 0177717
 	.byte	1, 0, 0, 0
-	.word	ZK+0242, 014, _hposm+3, 2, _pm, 0, 0177477
+	.word	ZK+MYS+3, 014, _hposm+3, 2, _pm, 0, 0177477
 	.byte	1, 0, 0, 0
 sv:	.byte	0377			/ v и colpm[2] прошлого sdt (0377 — sdt ещё нет)
 scol:	.byte	0

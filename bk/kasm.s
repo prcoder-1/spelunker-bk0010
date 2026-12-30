@@ -1,6 +1,7 @@
 / Чтение и запись карты (ядро): $4000-$7FFF — страница PG_MAPA, $8000-$99FF — PG_MAPB,
 / видна в окне 0120000. Страницу включают три MOV в 0177130 (строб, код, 0).
 	.include "gen/img.inc"
+	.include "defs.inc"
 	.globl	_map_rd, _map_wr, _map_wr3, _fetch, _fshift, _dlkey, _rowtab
 	.globl	_cur_code, _rhook, _frow, _map4000, _lms, _want, _wantp, _rflags, _cs_gen
 	.globl	_dirty, _drow, _amask, _arow, _avis, _crows, _wgen, _acol_move
@@ -13,11 +14,6 @@
 / зеркало zk (HI->rprep). В странице PG_PIC тот же адрес — своя копия заставки (сегмент 7 свободен)
 _zp = 0176000
 
-/ код 0177130 страницы n в режиме Std10 (как PCODE в smk.h)
-PCA = 060 | 02000 | 4			/ PG_MAPA = 3
-PCB = 060 | 010				/ PG_MAPB = 4
-RF_MOVED = 040
-
 	.text
 / uint8_t map_rd(uint16_t a)
 pgs_beg:
@@ -26,16 +22,14 @@ _map_rd:
 	mov	$06, @$0177130
 	cmp	r0, $0100000
 	bhis	1f
-	mov	$PCA, @$0177130
+	mov	$PC_MAPA, @$0177130
 	mov	$0, @$0177130
 	movb	060000(r0), r0
 	br	2f
-1:	mov	$PCB, @$0177130
+1:	mov	$PC_MAPB, @$0177130
 	mov	$0, @$0177130
 	movb	020000(r0), r0
-2:	mov	$06, @$0177130
-	mov	_cur_code, @$0177130
-	mov	$0, @$0177130
+2:	SMKSW	_cur_code
 	bic	$0177400, r0
 	rts	pc
 
@@ -50,16 +44,14 @@ _map_wr:
 3:	mov	$06, @$0177130
 	cmp	r0, $0100000
 	bhis	1f
-	mov	$PCA, @$0177130
+	mov	$PC_MAPA, @$0177130
 	mov	$0, @$0177130
 	movb	r1, 060000(r0)
 	br	2f
-1:	mov	$PCB, @$0177130
+1:	mov	$PC_MAPB, @$0177130
 	mov	$0, @$0177130
 	movb	r1, 020000(r0)
-2:	mov	$06, @$0177130
-	mov	_cur_code, @$0177130
-	mov	$0, @$0177130
+2:	SMKSW	_cur_code
 	jmp	@_rhook			/ render_mapwr (оверлей HI: map_wr зовут только из него)
 
 / void map_wr3(uint16_t a, uint8_t v0, uint8_t v1, uint8_t v2): три клетки a..a+2 одной строки
@@ -75,19 +67,17 @@ _map_wr3:
 	mov	$06, @$0177130
 	cmp	r0, $0100000
 	bhis	1f
-	mov	$PCA, @$0177130
+	mov	$PC_MAPA, @$0177130
 	mov	$0, @$0177130
 	add	$060000, r0
 	br	2f
-1:	mov	$PCB, @$0177130
+1:	mov	$PC_MAPB, @$0177130
 	mov	$0, @$0177130
 	add	$020000, r0
 2:	movb	r1, (r0)+
 	movb	r2, (r0)+
 	movb	r3, (r0)
-	mov	$06, @$0177130
-	mov	_cur_code, @$0177130
-	mov	$0, @$0177130
+	SMKSW	_cur_code
 	mov	6(sp), r2		/ a
 	mov	sp, r3
 	add	$010, r3		/ v0
@@ -159,7 +149,7 @@ _fetch:
 	add	$057, r2
 3:	mov	r1, r5
 	add	$060, r5
-	mov	$PCA, r3
+	mov	$PC_MAPA, r3
 	jsr	pc, fpg
 4:	mov	(r1)+, r0
 	add	r2, r0
@@ -169,7 +159,7 @@ _fetch:
 	cmp	r1, r5
 	blo	4b
 	br	30f
-5:	mov	$PCB, r3
+5:	mov	$PC_MAPB, r3
 	jsr	pc, fpg
 	br	7f
 6:	mov	(r1)+, r0
@@ -204,10 +194,10 @@ _fetch:
 	add	r2, r0
 	bmi	24f
 	add	$060000, r0
-	mov	$PCA, r4
+	mov	$PC_MAPA, r4
 	br	25f
 24:	add	$020000, r0
-	mov	$PCB, r4
+	mov	$PC_MAPB, r4
 25:	cmp	r4, fpgc
 	beq	26f
 	mov	r4, fpgc
@@ -233,16 +223,13 @@ _fetch:
 	mov	(sp)+, r3
 	mov	(sp)+, r2
 	rts	pc
-fpg:	mov	$06, @$0177130
-	mov	r3, @$0177130
-	mov	$0, @$0177130
+fpg:	SMKSW	r3
 	rts	pc
 
 pgs_end:				/ map_rd..fetch включают страницы сами — тут прерывание их не трогает
 
 / void sound_out(void): регистры POKEY -> AY (sound_frame в оверлее PIC, страница 10 и обратно),
 / если они сменились с прошлого перевода или громкость пульсирует (snd_dyn)
-PG_PIC = 012
 _sound_out:
 	cmp	_pokey, slast
 	bne	1f
@@ -256,7 +243,7 @@ _sound_out:
 	bne	1f
 	tstb	_snd_dyn		/ те же: пульсирует один канал — только его громкость
 	beq	9f
-	mov	$0140006, r1		/ PIC->pulse
+	mov	$PIC_PULSE, r1
 	cmpb	_snd_dyn, $1
 	beq	2f
 	br	3f
@@ -266,7 +253,7 @@ _sound_out:
 	mov	_pokey+4, slast+4
 	mov	_pokey+6, slast+6
 	mov	_pokey+010, slast+010
-3:	mov	$0140004, r1		/ PIC->sound
+3:	mov	$PIC_SOUND, r1
 2:	mov	r1, -(sp)
 	clr	-(sp)
 	movb	_cur_page, (sp)
@@ -283,7 +270,6 @@ _sound_out:
 / TI->present — в гашении, до защёлки смещения (строка 280). Не в коде, включающем страницы
 / (cur_code ещё не тот); со стека TI или HI (выше 0100000) — на стеке ядра под tiksp: TI при
 / rpend ещё не дошёл до rp_wait, HI видео и состояние TI не трогает
-TICODE = 060 | 02001			/ PG_TITLE = 9
 _vsync:	incb	_vcnt
 	tstb	_vflash			/ вспышка ($32AF): COLBK из VBI — палитра по ftab в каждом кадре
 	beq	1f
@@ -323,14 +309,10 @@ _vsync:	incb	_vcnt
 	mov	r3, -(sp)
 	mov	r4, -(sp)
 	mov	r5, -(sp)
-	mov	$06, @$0177130
-	mov	$TICODE, @$0177130
-	mov	$0, @$0177130
-	mov	@$0120004, r0
+	SMKSW	$PC_TITLE
+	mov	@$TI_PRESENT, r0
 	jsr	pc, (r0)
-	mov	$06, @$0177130
-	mov	_cur_code, @$0177130
-	mov	$0, @$0177130
+	SMKSW	_cur_code
 	clrb	_rpend
 	mov	(sp)+, r5
 	mov	(sp)+, r4

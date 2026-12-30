@@ -23,10 +23,10 @@ BKLIB=$(shell pdp11-aout-gcc -m10 -m1801vm1 -msoft-float -Os -mlra -print-libgcc
 BKASM=crt0 memory helpers div
 .PHONY: bkpf run clean
 bkpf: bkpf.bin
-bkpf.bin: bkpf.c ../coll.c ../coll.h ../pfhit.s $(addprefix ../,$(addsuffix .s,$(BKASM)))
-	sed 's/^CK = .*/CK = 070000/; s/^CB = .*/CB = 070200/' ../pfhit.s > bk_pfhit.s
-	for f in $(BKASM); do pdp11-aout-as -mno-fpu -mlimited-eis -o bk_$$f.o ../$$f.s || exit 1; done
-	pdp11-aout-as -mno-fpu -mlimited-eis -o bk_pfhit.o bk_pfhit.s
+bkpf.bin: bkpf.c ../coll.c ../coll.h ../pfhit.s ../defs.inc ../gen/zp.inc $(addprefix ../,$(addsuffix .s,$(BKASM)))
+	sed 's/^\t\.include "defs\.inc"/&\nCK = 070000\nCB = 070200/' ../pfhit.s > bk_pfhit.s
+	for f in $(BKASM); do pdp11-aout-as -mno-fpu -mlimited-eis -I.. -o bk_$$f.o ../$$f.s || exit 1; done
+	pdp11-aout-as -mno-fpu -mlimited-eis -I.. -o bk_pfhit.o bk_pfhit.s
 	pdp11-aout-gcc $(BKOPT) -c -o bk_bkpf.o bkpf.c
 	pdp11-aout-ld -T ../kernel.ld -o bkpf.out $(addprefix bk_,$(addsuffix .o,$(BKASM))) bk_bkpf.o bk_pfhit.o $(BKLIB)
 	python3 ../tools/mkbin.py --check bkpf.out 0o1000 0o40000

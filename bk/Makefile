@@ -1,21 +1,19 @@
-# TARGET=bk10 — один .BIN в 01000..037777: БК-0010(-01) и БК-0011М без расширений
-# TARGET=smk  — ядро 01000..037777 + оверлей HI в окне 0120000 страницы СМК-512 (Std10):
-#               БК-0010 и БК-0011М с СМК-512, загрузка с дискеты ANDOS
-TARGET?=smk
+# Ядро 01000..037777 и оверлеи в страницах СМК-512 (режим Std10): HI — логика, TI — вывод,
+# PIC — заставка, правила и звук. БК-0010 и БК-0011М с СМК-512, загрузка с дискеты ANDOS.
+# Отладочные сборки (B= и OUT= — свои каталоги): DEBUG=-DTESTMODE — проверка сборок,
+# DEBUG=-DSWEEP — обход карты, DEBUG=-DDIAG ASDEBUG="--defsym DIAG=1" — профиль (TECHNICAL.md)
+
 # цель, не прошедшая проверку пределов (mkbin.py --check), удаляется: иначе следующий make её не пересоберёт
 .DELETE_ON_ERROR:
 # не длиннее 8 знаков — имя файла на дискете ANDOS
 PROJECT=SPELUNK
 VERSION=1.0
-BUILD_DATE=$(shell date +%d.%m.%Y)
 
-OUT=bin/$(TARGET)
-B=build/$(TARGET)
+OUT=bin/smk
+B=build/smk
 BIN=$(OUT)/$(PROJECT).BIN
 IMG=$(OUT)/$(PROJECT)_V$(VERSION).IMG
 ROMS=$(HOME)/claude-experiments/bk0010-emulator/roms
-
-# DEBUG=-DDEBUG
 
 CC=pdp11-aout-gcc
 AS=pdp11-aout-as
@@ -25,34 +23,27 @@ XGCC=$(HOME)/xgcc
 LIBGCC=$(shell $(CC) -m10 -m1801vm1 -msoft-float $(OPT_FLAG) -print-libgcc-file-name)
 CFLAGS=-std=gnu23 -fomit-frame-pointer -msoft-float -fcprop-registers -nostartfiles -nodefaultlibs -nostdlib \
 	-m10 -m1801vm1 $(OPT_FLAG) -fexec-charset=KOI8-R -I. -I$(XGCC)/include \
-	-DVERSION=$(VERSION) -DBUILD_DATE=$(BUILD_DATE) -DPROJECT=\"$(strip $(PROJECT))\" $(DEBUG)
+	-DVERSION=$(VERSION) $(DEBUG)
 ASFLAGS=-mno-fpu -mlimited-eis $(ASDEBUG)
 
 # ядро: helpers.s/div.s подменяют __mulhi3/__divhi3 из libgcc (div.s — верное знаковое деление)
-KERNEL_SRC=crt0.s memory.s helpers.s div.s tools.c main.c
-ifeq ($(TARGET),smk)
-CFLAGS+=-DSMK
-KERNEL_SRC+=smk.c load.c text.c glyph.s font.s kasm.s map.c screen.c input.c sound.c gen/tabs.c
+KERNEL_SRC=crt0.s memory.s helpers.s div.s tools.c main.c smk.c load.c text.c glyph.s font.s \
+	kasm.s map.c screen.c input.c sound.c gen/tabs.c
 HI_SRC=hihdr.s hiasm.s hidisp.s game1.c game2.c game3.c gen/imgb.s gen/sndt.s gen/animt.s
 TI_SRC=tihdr.s tiasm.s tispr.s pfhit.s ti.c coll.c tiscr.s
 PIC_SRC=pichdr.s pic.c picsnd.s gen/ttab.c
 ALL=$(BIN) $(OUT)/LOGIC1.OVL $(OUT)/RENDER1.OVL $(OUT)/INTRO.OVL $(IMG)
-else ifeq ($(TARGET),bk10)
-ALL=$(BIN) $(IMG)
-else
-$(error TARGET=bk10 или smk)
-endif
 KERNEL_OBJ=$(patsubst %,$(B)/%.o,$(basename $(KERNEL_SRC)))
 HI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(HI_SRC)))
 TI_OBJ=$(patsubst %,$(B)/%.o,$(basename $(TI_SRC)))
 PIC_OBJ=$(patsubst %,$(B)/%.o,$(basename $(PIC_SRC)))
 
-# данные в страницах СМК (pack.py, их *_FILES — в files.h); на дискету кладутся следом
+# данные в страницах СМК (адреса — files.h); на дискету кладутся следом
 include gen/img.mk
 DATA=gen/LOGIC1.DAT gen/LOGIC2.DAT gen/RENDER.DAT gen/MAP1A.DAT gen/MAP1B.DAT gen/MAP1C.DAT \
 	gen/MAP2A.DAT gen/MAP2B.DAT gen/MAP2C.DAT gen/INTRO.DAT
 
-.PHONY: all asm-files sizes g-mpi clean
+.PHONY: all asm-files sizes font g-mpi clean
 .SECONDARY:
 
 all: $(ALL)
@@ -60,15 +51,16 @@ all: $(ALL)
 $(B) $(OUT):
 	mkdir -p $@
 
-$(B)/%.o: %.c $(wildcard *.h) gen/img.h | $(B)
+$(B)/%.o: %.c $(wildcard *.h) gen/img.h gen/anim.h | $(B)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(B)/%.o: %.s | $(B)
+$(B)/%.o: %.s defs.inc | $(B)
 	@mkdir -p $(dir $@)
 	$(AS) $(ASFLAGS) -o $@ $<
 
-$(B)/kasm.o $(B)/hiasm.o $(B)/tiasm.o: gen/img.inc
+$(B)/kasm.o $(B)/hiasm.o $(B)/hidisp.o: gen/img.inc
+$(B)/hiasm.o $(B)/hidisp.o $(B)/tispr.o $(B)/pfhit.o: gen/zp.inc
 $(B)/ti.o $(B)/coll.o: CFLAGS+=-DZK
 $(B)/game1.o $(B)/game2.o $(B)/game3.o: CFLAGS+=-DHI_OVL
 
@@ -76,13 +68,16 @@ $(B)/game1.o $(B)/game2.o $(B)/game3.o: CFLAGS+=-DHI_OVL
 gen/img.h gen/img.mk gen/img.inc gen/imgb.s gen/sndt.s gen/animt.s gen/pick.h $(DATA) gen/tabs.c gen/ttab.c: tools/gen_data.py
 	python3 -I tools/gen_data.py ../unpacked gen
 
+gen/zp.inc: atari.h tools/mkzp.py
+	python3 -I tools/mkzp.py atari.h $@
+
 $(B)/coll.o: gen/colltab.c
 $(B)/pic.o: gen/tree.c
 gen/tree.c: tools/mktree.py
 	python3 -I tools/mktree.py $@
 gen/colltab.c: tools/mkcoll.py
 	python3 -I tools/mkcoll.py $@ gen/RENDER.DAT
-gen/RENDER.DAT: gen/colltab.c
+gen/RENDER.DAT gen/anim.h: gen/colltab.c
 
 # шрифт уже лежит в font.s; пересоздать — make font
 font:

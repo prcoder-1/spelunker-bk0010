@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-constexpr uint8_t NANIM = 37;
+#include "gen/anim.h"
 extern const uint8_t anim_chars[NANIM]; /**< символы, глифы которых меняет игра */
 extern uint8_t isanim[128];             /**< номер в anim_chars + 1, 0 — не анимирован */
 

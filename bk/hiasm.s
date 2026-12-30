@@ -1,6 +1,8 @@
 / Горячие места оверлея HI (страница PG_GAME): копирование спрайтов, звук, подготовка кадра.
 / Си-версии pm_copy и sound_update — в game2.c/game3.c под HOST (стенд).
 	.include "gen/img.inc"
+	.include "defs.inc"
+	.include "gen/zp.inc"
 	.globl	_img_ptr, _pm_copy, _sound_update, _rprep, _status_update, _bcd_add
 	.globl	_lift2_update, _lift2_draw, _checkpoint, _csd_coll, _csd_draw, _cs, _cs_gen, _map4000
 	.globl	_probe_env, _map_rd, _draw_player, _missile_draw, _hposm
@@ -38,8 +40,6 @@
 	ATA	L2T9, 0x3283
 	ATA	L2T10, 0x328B
 
-RF_FETCH = 1
-RF_STATUS = 4
 / хвост сегмента 7 страницы PG_GAME за образом LOGIC1.DAT (до SEG7_END в gen_data.py)
 sts = 0175516				/ строка состояния, как отдана в stat_txt (0250 байт)
 st_sig = 0175766			/ входы status_update при прошлой записи (012)
@@ -107,18 +107,18 @@ _draw_player:
 	clr	r1
 	mov	$023, r3
 	jsr	pc, pmcp
-	movb	_zp+0152, _zp+0153	/ P1Y = PY
+	movb	_zp+PY, _zp+P1Y
 	mov	$0367, r0		/ вторая половина: ($9D) + $F7, $39, $4C или $26
-	movb	_zp+0251, r1		/ ANIM_F
+	movb	_zp+ANIM_F, r1
 	asl	r1
 	bic	$0177400, r1
 	cmpb	T0D56(r1), _zp+0220
 	bne	1f
 	mov	$071, r0
-1:	tstb	_zp+0320		/ BLAST_T
+1:	tstb	_zp+BLAST_T
 	beq	2f
 	mov	$0114, r0
-2:	movb	_zp+0321, r1		/ SCRIPT
+2:	movb	_zp+SCRIPT, r1
 	beq	3f
 	cmpb	r1, $2
 	beq	3f
@@ -147,21 +147,21 @@ pmcp:	cmp	r1, $3
 	swab	r2
 	clrb	r2
 	bisb	_zp+0235, r2
-	movb	_zp+0152(r1), r4	/ d = y + PYS[x]
+	movb	_zp+PYS(r1), r4	/ d = y + PYS[x]
 	add	r3, r4
 	bic	$0177400, r4
 	clr	r0			/ режим: 1 — зеркально, 2 — AND RANDOM
 	cmp	r1, $2
 	bhi	3f			/ P3
 	bne	1f			/ P0, P1
-	tstb	_zp+0310		/ P2: GH_FX
+	tstb	_zp+GH_FX	/ P2: GH_FX
 	beq	3f
 	mov	$2, r0
 	br	3f
-1:	tstb	_zp+0234		/ FACE
+1:	tstb	_zp+FACE
 	beq	2f
 	inc	r0
-2:	tstb	_zp+0307		/ DEATH_FX
+2:	tstb	_zp+DEATH_FX
 	beq	31f
 	bis	$2, r0
 	incb	_pmgen(r1)		/ AND RANDOM — каждый раз заново
@@ -285,7 +285,7 @@ _sound_update:
 	mov	r5, -(sp)
 	mov	$3, r3			/ x; каналы независимы — оба прохода $1C41 в одном
 	mov	$6, r5			/ 2x: pokey
-1:	movb	_zp+0331(r3), r0	/ SND[x]
+1:	movb	_zp+SND(r3), r0	/ SND[x]
 	bne	2f
 	tstb	SND_ID(r3)		/ тишина (0, FI = CI = 2, FT = CT = 0) без нового эффекта: кадр
 	bne	2f			/ ничего не меняет, частота и громкость — 0
@@ -300,10 +300,10 @@ _sound_update:
 	cmp	r3, $2
 	blo	12f
 	bne	11f
-	tstb	_zp+0212		/ GH_ON
+	tstb	_zp+GH_ON
 	bne	4f
 	br	12f
-11:	tstb	_zp+0203		/ BAT_ON
+11:	tstb	_zp+BAT_ON
 	bne	4f
 12:	clr	_pokey(r5)
 	jmp	91f
@@ -319,7 +319,7 @@ _sound_update:
 	clrb	SND_CI(r3)
 	clrb	SND_FT(r3)
 	clrb	SND_CT(r3)
-4:	movb	SND_ID(r3), _zp+0331(r3)
+4:	movb	SND_ID(r3), _zp+SND(r3)
 	tstb	SND_FT(r3)
 	bne	8f
 	movb	SND_ID(r3), r4
@@ -334,10 +334,10 @@ _sound_update:
 	bne	6f
 	cmp	r3, $2
 	bne	52f
-	tstb	_zp+0212		/ GH_ON
+	tstb	_zp+GH_ON
 	bne	6f
 	br	51f
-52:	tstb	_zp+0203		/ BAT_ON
+52:	tstb	_zp+BAT_ON
 	bne	6f
 51:	clrb	SND_CI(r3)
 	movb	_snd_f0(r4), _pokey(r5)
@@ -356,15 +356,15 @@ _sound_update:
 	cmp	r3, $2
 	blo	71f
 	beq	72f
-	tstb	_zp+0203		/ BAT_ON
+	tstb	_zp+BAT_ON
 	beq	73f
 	mov	$023, r0
 	br	73f
-72:	tstb	_zp+0212		/ GH_ON
+72:	tstb	_zp+GH_ON
 	beq	73f
 	mov	$014, r0
 73:	movb	r0, SND_ID(r3)
-	movb	r0, _zp+0331(r3)
+	movb	r0, _zp+SND(r3)
 71:	clrb	SND_FI(r3)
 	clrb	SND_CI(r3)
 	clrb	SND_FT(r3)
@@ -401,12 +401,12 @@ _sound_update:
 	jmp	1b
 10:	movb	$0377, _zp+0335
 	mov	$0400, r0		/ AUDCTL = 0; pokey[9] (picsnd.s): 1 — игра, всё по центру
-	tstb	_zp+0212		/ GH_ON
+	tstb	_zp+GH_ON
 	beq	11f
 	cmpb	SND_ID+2, $014		/ мелодия призрака: 2 — он левее игрока, 3 — правее
 	bne	11f
 	add	$0400, r0
-	cmpb	_zp+0150, _zp+0146	/ P2X < PX
+	cmpb	_zp+P2X, _zp+PX	/ P2X < PX
 	blo	11f
 	add	$0400, r0
 11:	cmpb	SND_ID, $4		/ стук вагонетки
@@ -423,14 +423,14 @@ _sound_update:
 / отмеченные status_update, сверяются с копией sts; не больше части за кадр), stat_part — её номер
 / 0..3 или 5 — ничего; вся (4) — при RF_STATUS
 _rprep:
-	movb	_zp+0152, _zk		/ зеркало zp для TI (atari.h, ZK): PY, P2Y, P3Y, VFINE, HSCR, MYS
-	movb	_zp+0154, _zk+2
-	movb	_zp+0155, _zk+3
-	movb	_zp+0165, _zk+013
-	movb	_zp+0166, _zk+014
-	movb	_zp+0237, _zk+065
-	mov	_zp+0240, _zk+066
-	movb	_zp+0242, _zk+070
+	movb	_zp+PY, _zk	/ зеркало zp для TI (atari.h, ZK): PY, P2Y, P3Y, VFINE, HSCR, MYS
+	movb	_zp+P2Y, _zk+2
+	movb	_zp+P3Y, _zk+3
+	movb	_zp+VFINE, _zk+013
+	movb	_zp+HSCR, _zk+014
+	movb	_zp+MYS, _zk+065
+	mov	_zp+MYS+1, _zk+066
+	movb	_zp+MYS+3, _zk+070
 	tstb	2(sp)
 	beq	9f
 	mov	r2, -(sp)
@@ -491,17 +491,17 @@ _rprep:
 / void status_update(void) — $098F: счётчики, воздух, очки и жизни в строку состояния. Если
 / входы те же, что при прошлой записи, строка та же — только $E6, как оставил бы цикл жизней
 _status_update:
-	tstb	_zp+0325		/ SCORE_ADD
+	tstb	_zp+SCORE_ADD
 	bne	10f
 	tstb	st_ok
 	beq	10f
-	cmp	_zp+0314, st_sig	/ DYNAMITE, FLARES
+	cmp	_zp+DYNAMITE, st_sig	/ DYNAMITE, FLARES
 	bne	10f
-	cmp	_zp+0316, st_sig+2	/ KEYS1, KEYS2
+	cmp	_zp+KEYS1, st_sig+2	/ KEYS1, KEYS2
 	bne	10f
-	cmpb	_zp+0141, st_sig+4	/ AIR
+	cmpb	_zp+AIR, st_sig+4
 	bne	10f
-	cmpb	_zp+0313, st_sig+5	/ LIVES
+	cmpb	_zp+LIVES, st_sig+5
 	bne	10f
 	cmpb	SCORE, st_sig+6
 	bne	10f
@@ -509,7 +509,7 @@ _status_update:
 	bne	10f
 	cmpb	SCORE+2, st_sig+010
 	bne	10f
-	movb	_zp+0313, r1
+	movb	_zp+LIVES, r1
 	bmi	1f
 	sub	$5, r1
 	bgt	2f
@@ -521,30 +521,30 @@ _status_update:
 	mov	r4, -(sp)
 	clr	r4
 	mov	$TDYN+5, r0
-	movb	_zp+0314, r1
+	movb	_zp+DYNAMITE, r1
 	incb	r1
 	mov	$1, r2
 	mov	$5, r3
 	jsr	pc, sfill
 	mov	$TFLR+5, r0
-	movb	_zp+0315, r1
+	movb	_zp+FLARES, r1
 	incb	r1
 	mov	$3, r2
 	mov	$5, r3
 	jsr	pc, sfill
 	mov	$TKY1+3, r0
-	movb	_zp+0316, r1
+	movb	_zp+KEYS1, r1
 	incb	r1
 	mov	$2, r2
 	mov	$3, r3
 	jsr	pc, sfill
 	mov	$TKY2+2, r0
-	movb	_zp+0317, r1
+	movb	_zp+KEYS2, r1
 	incb	r1
 	mov	$0202, r2
 	mov	$2, r3
 	jsr	pc, sfill
-	movb	_zp+0141, r0
+	movb	_zp+AIR, r0
 	mov	$037, r1
 	sub	r0, r1			/ младший байт: $1F - AIR
 	mov	$TAIR+036, r0
@@ -552,9 +552,9 @@ _status_update:
 	mov	$036, r3
 	mov	$010, r4
 	jsr	pc, sfill
-	tstb	_zp+0325
+	tstb	_zp+SCORE_ADD
 	beq	20f
-	decb	_zp+0325
+	decb	_zp+SCORE_ADD
 	clr	-(sp)			/ c
 	mov	sp, r0
 	mov	r0, -(sp)
@@ -598,7 +598,7 @@ _status_update:
 	add	$053, r2
 	movb	r2, -(r1)
 	sob	r3, 21b
-	movb	_zp+0313, r1		/ жизни: $E6 = LIVES + 1, значки с x = $0B через 2
+	movb	_zp+LIVES, r1	/ жизни: $E6 = LIVES + 1, значки с x = $0B через 2
 	bmi	29f
 	inc	r1
 	mov	$013, r2
@@ -616,10 +616,10 @@ _status_update:
 	dec	r2
 	bpl	24b
 28:	movb	r1, _zp+0346
-29:	mov	_zp+0314, st_sig
-	mov	_zp+0316, st_sig+2
-	movb	_zp+0141, st_sig+4
-	movb	_zp+0313, st_sig+5
+29:	mov	_zp+DYNAMITE, st_sig
+	mov	_zp+KEYS1, st_sig+2
+	movb	_zp+AIR, st_sig+4
+	movb	_zp+LIVES, st_sig+5
 	movb	SCORE, st_sig+6
 	movb	SCORE+1, st_sig+7
 	movb	SCORE+2, st_sig+010
@@ -639,9 +639,9 @@ _missile_draw:
 	mov	r5, -(sp)
 	movb	012(sp), r1		/ x
 	bic	$0177400, r1
-	movb	_zp+0243(r1), _hposm(r1)	/ hposm[x] = MXS[x]
+	movb	_zp+MXS(r1), _hposm(r1)	/ hposm[x] = MXS[x]
 	movb	014(sp), r3		/ y (все вызовы — 6)
-	movb	_zp+0237(r1), r2	/ d = y + MYS[x] - 1 (байт)
+	movb	_zp+MYS(r1), r2	/ d = y + MYS[x] - 1 (байт)
 	add	r3, r2
 	decb	r2
 	bic	$0177400, r2
@@ -684,36 +684,36 @@ ms0:	movb	_pm(r2), r1
 _lift2_update:
 	tstb	_map4000		/ map_rd($4000)
 	bne	98b
-	tstb	_zp+0324		/ TELE_T
+	tstb	_zp+TELE_T
 	bne	98b
-	movb	_zp+0160, r0		/ x = LIFT2_PH
-	bitb	$1, _zp+0140		/ FRAME
+	movb	_zp+LIFT2_PH, r0	/ x = LIFT2_PH
+	bitb	$1, _zp+FRAME
 	beq	5f
 	clrb	_zp+0336
-	cmpb	_zp+0255, $0104		/ PROBE_C
+	cmpb	_zp+PROBE_C, $0104
 	beq	1f
-	cmpb	_zp+0255, $0103
+	cmpb	_zp+PROBE_C, $0103
 	bne	98b
-1:	movb	_zp+0173, r1		/ JOY
+1:	movb	_zp+JOY, r1
 	bic	$0177763, r1
 	cmp	r1, $014
 	bne	98b
-	tstb	_zp+0227		/ JUMP
+	tstb	_zp+JUMP
 	bne	98b
-	movb	_zp+0173, r1
+	movb	_zp+JOY, r1
 	bic	$0177774, r1
 	cmp	r1, $3
 	beq	98b
 	jsr	pc, _checkpoint
 	movb	$1, _zp+0336
-	movb	_zp+0160, r0
-	bitb	$1, _zp+0173
+	movb	_zp+LIFT2_PH, r0
+	bitb	$1, _zp+JOY
 	beq	3f
-	bitb	$2, _zp+0173
+	bitb	$2, _zp+JOY
 	bne	98b
 	decb	r0
 	bpl	5f
-	movb	_zp+0157, r1		/ LIFT2_ROW
+	movb	_zp+LIFT2_ROW, r1
 	cmpb	r1, $0216
 	bhis	98b
 	incb	r1
@@ -725,7 +725,7 @@ _lift2_update:
 3:	incb	r0
 	cmpb	r0, $010
 	bne	5f
-	movb	_zp+0157, r1
+	movb	_zp+LIFT2_ROW, r1
 	cmpb	r1, $012
 	beq	98b
 	decb	r1
@@ -733,7 +733,7 @@ _lift2_update:
 	jsr	pc, _lift2_draw
 	tst	(sp)+
 	clr	r0
-5:	movb	r0, _zp+0160
+5:	movb	r0, _zp+LIFT2_PH
 	cmpb	r0, l2ph
 	bne	6f
 	cmpb	_cs_gen, l2gen
@@ -763,43 +763,43 @@ _lift2_update:
 / void probe_env(void) — $1A63: пробы карты вокруг игрока (DLI): четыре probe ($1BA3) с общей
 / подготовкой. $AA, $AB, $AD — как после последней пробы; промежуточные значения не нужны никому
 _probe_env:
-	tstb	_zp+0324		/ TELE_T
+	tstb	_zp+TELE_T
 	bne	99f
 	mov	r2, -(sp)
 	mov	r3, -(sp)
 	mov	r4, -(sp)
 	mov	r5, -(sp)
-	movb	_zp+0165, r5		/ VFINE + 8
+	movb	_zp+VFINE, r5	/ VFINE + 8
 	add	$010, r5
-	movb	_zp+0146, r0		/ PX
+	movb	_zp+PX, r0
 	jsr	pc, pcol
 	mov	r3, -(sp)		/ для проб 3, 4
 	mov	r4, -(sp)
-	movb	_zp+0152, r0		/ 1: PY + 1 — FLOOR, FOOT_C
+	movb	_zp+PY, r0	/ 1: PY + 1 — FLOOR, FOOT_C
 	inc	r0
 	jsr	pc, prb
 	bic	$0177600, r1
-	movb	r1, _zp+0256		/ FOOT_C
+	movb	r1, _zp+FOOT_C
 	bitb	$1, pfl(r1)		/ без опоры
 	beq	1f
 	clr	r0
-1:	movb	r0, _zp+0260		/ FLOOR
-	movb	_zp+0146, r0		/ 2: PY - 5, PX + 3 (лицом вправо, без перехода через 0) или PX - 3
-	tstb	_zp+0234		/ FACE
+1:	movb	r0, _zp+FLOOR
+	movb	_zp+PX, r0	/ 2: PY - 5, PX + 3 (лицом вправо, без перехода через 0) или PX - 3
+	tstb	_zp+FACE
 	bne	2f
 	add	$3, r0
 	tstb	r0
 	bne	3f
 2:	sub	$3, r0
 3:	jsr	pc, pcol
-	movb	_zp+0152, r0
+	movb	_zp+PY, r0
 	sub	$5, r0
 	jsr	pc, prb
 	movb	r2, _zp+0262		/ $B2: адрес клетки
 	swab	r2
 	movb	r2, _zp+0263
-	movb	r1, _zp+0264		/ HEAD_C
-	tstb	_zp+0272		/ GOD
+	movb	r1, _zp+HEAD_C
+	tstb	_zp+GOD
 	bne	5f
 	mov	r1, r2
 	bic	$0177600, r2
@@ -807,32 +807,32 @@ _probe_env:
 	bne	5f
 	cmpb	r1, $0152
 	bne	4f
-	tstb	_zp+0316		/ KEYS1
+	tstb	_zp+KEYS1
 	bne	5f
 4:	cmpb	r1, $0352
 	bne	6f
-	tstb	_zp+0317		/ KEYS2
+	tstb	_zp+KEYS2
 	beq	6f
 5:	clr	r0
-6:	movb	r0, _zp+0261		/ WALL
+6:	movb	r0, _zp+WALL
 	mov	(sp)+, r4
 	mov	(sp)+, r3
-	movb	_zp+0152, r0		/ 3: PY - 11 — ABOVE
+	movb	_zp+PY, r0	/ 3: PY - 11 — ABOVE
 	sub	$013, r0
 	jsr	pc, prb
-	movb	r0, _zp+0265		/ ABOVE
-	movb	r1, _zp+0266		/ ABOVE_C
-	movb	_zp+0152, r0		/ 4: PY — FOOT2
+	movb	r0, _zp+ABOVE
+	movb	r1, _zp+ABOVE_C
+	movb	_zp+PY, r0	/ 4: PY — FOOT2
 	jsr	pc, prb
 	movb	r2, _zp+0253		/ $AB
 	swab	r2
 	movb	r2, _zp+0254
-	movb	r1, _zp+0255		/ PROBE_C
+	movb	r1, _zp+PROBE_C
 	bic	$0177600, r1
 	bitb	$1, pfl(r1)
 	beq	7f
 	clr	r0
-7:	movb	r0, _zp+0257		/ FOOT2
+7:	movb	r0, _zp+FOOT2
 	mov	(sp)+, r5
 	mov	(sp)+, r4
 	mov	(sp)+, r3
@@ -840,7 +840,7 @@ _probe_env:
 99:	rts	pc
 
 / r0 — HPOS + 4 → r3 — столбец (0..077), r4 — ~маска точки в байте глифа
-pcol:	movb	_zp+0171, r1		/ HFINE
+pcol:	movb	_zp+HFINE, r1
 	sub	r1, r0
 	sub	$034, r0
 	bic	$0177400, r0

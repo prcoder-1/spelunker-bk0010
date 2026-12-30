@@ -3,10 +3,7 @@
 / очереди). Режим СМК не меняется (Std10): окно 2 БК-0011М рядом с СМК не используется.
 	.globl	_hshift, cp24e, cl24e, _scr_prep, _roll, _scr6, _psw_run
 
-VRAM = 040000
-YOFF = 2
-MEM5 = 017400			/ 0177716: в окне 040000 страница 5 (plat.h: MEMREG5)
-MEM6 = 074400			/ ... страница 6
+	.include "defs.inc"
 
 	.text
 / void hshift(int16_t dx, uint8_t to2): строки поля 8..192 сдвинуть на dx байт (dx > 0 — влево;

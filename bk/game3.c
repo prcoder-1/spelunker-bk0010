@@ -38,7 +38,7 @@ again:
         if (SND_FT[x] == 0)
         {
             uint8_t id2 = (uint8_t)(SND_ID[x] << 1);
-            const uint8_t *p = img_ptr((uint16_t)(T(0x1D22)[id2] | (T(0x1D22)[id2 + 1] << 8)));
+            const uint8_t *p = img_ptr(TW(0x1D22, id2));
             uint8_t y = SND_FI[x];
             uint8_t f = p[y];
             if (f == 0xFF)
@@ -62,7 +62,7 @@ again:
         if (SND_CT[x] == 0)
         {
             uint8_t id2 = (uint8_t)(SND_ID[x] << 1);
-            const uint8_t *p = img_ptr((uint16_t)(T(0x1D60)[id2] | (T(0x1D60)[id2 + 1] << 8)));
+            const uint8_t *p = img_ptr(TW(0x1D60, id2));
             uint8_t y = SND_CI[x];
             uint8_t c = p[y];
             SND_CT[x] = p[(uint8_t)(y + 1)];
@@ -282,7 +282,7 @@ void anim_2463(void)
     {
         if (++zp[0x8B] == 6) zp[0x8B] = 0;
         uint8_t x = (uint8_t)(zp[0x8B] << 1);
-        const uint8_t *p = img_ptr((uint16_t)(T(0x24BD)[x] | (T(0x24BD)[x + 1] << 8)));
+        const uint8_t *p = img_ptr(TW(0x24BD, x));
         uint8_t *d = CSP(0x3E08);
         for (uint8_t y = 0; y < 0x20; ++y) d[y] = p[y];
         cs_touchk(0x41, 4);
@@ -307,8 +307,8 @@ void anim_2511(void)
     if (FRAME & 3) return;
     if (++zp[0x8C] == 3) zp[0x8C] = 0;
     uint8_t x = (uint8_t)(zp[0x8C] << 1);
-    const uint8_t *p1 = img_ptr((uint16_t)(T(0x2549)[x] | (T(0x2549)[x + 1] << 8)));
-    const uint8_t *p2 = img_ptr((uint16_t)(T(0x2567)[x] | (T(0x2567)[x + 1] << 8)));
+    const uint8_t *p1 = img_ptr(TW(0x2549, x));
+    const uint8_t *p2 = img_ptr(TW(0x2567, x));
     uint8_t *d1 = CSP(0x3FA8), *d2 = CSP(0x3EF8);
     cs_touchk(0x75, 1);
     cs_touchk(0x5F, 1);
@@ -325,7 +325,7 @@ static const uint8_t *wave_step(uint8_t x)
     uint8_t a = --WAVE[x];
     if ((int8_t)a < 0) WAVE[x] = a = 0x0F;
     a = (uint8_t)(a << 1);
-    return img_ptr((uint16_t)(T(0x275D)[a] | (T(0x275D)[a + 1] << 8)));
+    return img_ptr(TW(0x275D, a));
 }
 
 /* $2708: вода, символы $1A-$1D */
@@ -346,7 +346,7 @@ static const uint8_t *tab2839(uint8_t *ph)
 {
     if (++*ph == 0x1E) *ph = 0;
     uint8_t x = (uint8_t)(*ph << 1);
-    return img_ptr((uint16_t)(T(0x2839)[x] | (T(0x2839)[x + 1] << 8)));
+    return img_ptr(TW(0x2839, x));
 }
 
 /* $27E9: символы $03-$06 снизу вверх (оверлей 0) */
@@ -377,7 +377,7 @@ void anim_27bd(void)
 static void fuse_frame(uint8_t a)   /* $290D */
 {
     a = (uint8_t)(a << 1);
-    const uint8_t *p = img_ptr((uint16_t)(T(0x2924)[a] | (T(0x2924)[a + 1] << 8)));
+    const uint8_t *p = img_ptr(TW(0x2924, a));
     uint8_t *d = CSP(0x3FF8);
     for (uint8_t y = 0; y < 8; ++y) d[y] = p[y];
     cs_touchk(0x7F, 1);
@@ -496,7 +496,7 @@ anim:
 }
 
 /* ---------------------------------------------------------------- клавиши */
-/* $2D04: D — динамит под ноги */
+/* $2D04: динамит под ноги */
 static void dynamite_place(void)
 {
     if (DYN_T || DYNAMITE == 0 || FLOOR == 0) return;
@@ -512,7 +512,7 @@ static void dynamite_place(void)
     zp[0xC2] = PY;
 }
 
-/* $2D3D: F — вспышка */
+/* $2D3D: вспышка */
 static void flare_fire(void)
 {
     if (FLARES == 0 || FLARE) return;
@@ -521,7 +521,7 @@ static void flare_fire(void)
     SND[3] = 0x17;
 }
 
-/* $2F57: пробел — бластер */
+/* $2F57: бластер */
 static void blaster(void)
 {
     if (AIR < 2 || BLAST_T) return;
@@ -540,10 +540,10 @@ void keys(void)
     for (uint8_t i = 0; i < sizeof nokey; ++i) if (a == nokey[i]) goto done;
     if (a < 7) goto done;
     a = KEY;
-    if (a == 0x1C) return;       /* Esc — пауза в VBI */
-    if (a == 0x3A) dynamite_place();
-    if (a == 0x21) blaster();
-    if (a == 0x38) flare_fire();
+    if (a == KB_PAUSE) return;   /* пауза — в VBI */
+    if (a == KB_DYNAMITE) dynamite_place();
+    if (a == KB_BLASTER) blaster();
+    if (a == KB_FLARE) flare_fire();
 done:
     KEY_NEW = 0;
 }
@@ -685,12 +685,14 @@ void blaster_update(void)
     GH_FX_T = 0x18;
 }
 
+#ifdef HOST   /* на БК — в диспетчере hidisp.s */
 /* $2FAC: воздух убывает раз в 128 кадров */
 void air_update(void)
 {
     if (WIN_T || AIR == 0) return;
     if ((FRAME & 0x7F) == 0) --AIR;
 }
+#endif
 
 /* $3016: переход через запертую дверь */
 static void teleport_start(void)
@@ -754,6 +756,13 @@ void ghost_fx_update(void)
     --GH_FX_T;
 }
 
+/* перед экраном уровня или победы: спрайты убрать, каналы POKEY заглушить */
+static void hide_mute(void)
+{
+    for (uint8_t x = 0; x < 4; ++x) hposp[x] = hposm[x] = 0;
+    for (uint8_t x = 0; x < 8; ++x) pokey[x] = 0;
+}
+
 /* $3051: финал — переливы цвета, затем экран победы */
 void victory_update(void)
 {
@@ -769,8 +778,7 @@ void victory_update(void)
     SND[3] = 0x15;
     if (FRAME) return;
     if (--WIN_T) return;
-    for (uint8_t x = 0; x < 4; ++x) hposp[x] = hposm[x] = 0;
-    for (uint8_t x = 0; x < 8; ++x) pokey[x] = 0;
+    hide_mute();
     victory_screen();
     restart = 1;
 }
@@ -868,8 +876,7 @@ void level_check(void)
         if (a >= zp[0xAB]) return;
         if ((uint8_t)(a + 3) < zp[0xAB]) return;
     }
-    for (x = 0; x < 4; ++x) hposp[x] = hposm[x] = 0;
-    for (x = 0; x < 8; ++x) pokey[x] = 0;
+    hide_mute();
     uint8_t *t = T(0x3477);
     for (int8_t y = 0x40; y >= 0; --y) t[y] = 0;
     for (uint8_t y = 0; y < 8; ++y) t[y] = T(0x340E)[(uint8_t)(LEVEL << 2) + y];
@@ -925,7 +932,8 @@ void game_start(void)
     main_frame = FRAME;
 }
 
-#ifdef HOST   /* на БК — hidisp.s (проверки процедур — до вызова) */
+#ifdef HOST   /* на БК — hidisp.s: первая проверка процедуры — до вызова; в шагах 2..40 перехода
+                 в соседнюю половину (SCROLLING) логика стоит */
 /* $2B65: немедленный VBI */
 void game_vbi(void)
 {
@@ -940,14 +948,6 @@ void game_vbi(void)
     hposp[0] = hposp[1] = PX;
     hposp[2] = P2X;
     hposp[3] = P3X;
-#ifndef HOST
-    if (SCROLLING)  /* шаги 2..40 перехода: логика стоит (FRAME тот же — game_main пропускается) */
-    {
-        dl_update();
-        sound_update();
-        goto out;
-    }
-#endif
     if (PAUSE == 0)
     {
         smooth_scroll();
@@ -959,15 +959,12 @@ void game_vbi(void)
     }
     level_check();
     gameover_tick();
-    if (M(0x1241) == 0 && KEY_NEW && KEY == 0x1C)
+    if (M(0x1241) == 0 && KEY_NEW && KEY == KB_PAUSE)
     {
         KEY_NEW = 0;
         PAUSE ^= 1;
     }
     if (PAUSE && M(0x1240) == 0) pokey[1] = pokey[3] = pokey[5] = pokey[7] = 0;
-#ifndef HOST
-out:
-#endif
     for (uint8_t i = 0; i < 7; ++i) zp[0xE2 + i] = save[i];
 }
 
@@ -1014,9 +1011,6 @@ void game_dli(void)
 {
     for (uint8_t x = 0; x < 4; ++x) hposp[x] = hposm[x] = 0xF0;
     if (PAUSE) return;
-#ifndef HOST
-    if (SCROLLING) return;
-#endif
     uint8_t save[7];
     for (uint8_t i = 0; i < 7; ++i) save[i] = zp[0xE2 + i];
     lift2_update();

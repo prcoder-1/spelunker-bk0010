@@ -25,19 +25,26 @@ uint16_t psw_run = 0340;  /* PSW игры: БК-0011М — 0 (кадровое �
 uint8_t kdir;             /* направление от стрелок: биты PORTA (1 — нажато) */
 static uint8_t kjump;     /* кадров кнопки прыжка */
 
-/* код клавиши БК -> KBCODE Atari (0 — не команда) */
+/* 7-разрядный код клавиши БК -> KBCODE Atari (0 — не команда). РУС/ЛАТ контроллер не различает:
+   Ы и Ф дают коды Y и F */
 static uint8_t command(uint8_t c)
 {
-    if (c >= 0340) c = (uint8_t)(c - 040);   /* строчные кириллица -> прописные */
-    if (c >= 0141 && c <= 0172) c = (uint8_t)(c - 040);
+    if (c >= 0141 && c <= 0172) c = (uint8_t)(c - 040);   /* строчные -> прописные */
     switch (c)
     {
-    case ' ': return 0x21;              /* пробел — Phantom Blaster */
-    case 'Y': case 0371: return 0x3A;   /* Ы — динамит */
-    case 'F': case 0346: return 0x38;   /* Ф — вспышка */
-    case 014: return 0x1C;              /* СБР — пауза */
+    case ' ': return KB_BLASTER;
+    case 'Y': return KB_DYNAMITE;
+    case 'F': return KB_FLARE;
+    case 014: return KB_PAUSE;          /* СБР */
     default: return 0;
     }
+}
+
+/* команда для keys() ($2C8F): KBCODE и признак новой клавиши */
+static void post_key(uint8_t k)
+{
+    KEY = k;
+    KEY_NEW = 0xFF;
 }
 
 #ifdef TESTMODE
@@ -72,14 +79,10 @@ void input_frame(void)
     trig0 = 1;
     if ((trnd() & 31) == 0) trig0 = 0;
     uint8_t r = trnd(), k = 0;
-    if (r == 1) k = 0x3A;
-    else if (r == 2) k = 0x38;
-    else if (r == 3) k = 0x21;
-    if (k)
-    {
-        KEY = k;
-        KEY_NEW = 0xFF;
-    }
+    if (r == 1) k = KB_DYNAMITE;
+    else if (r == 2) k = KB_FLARE;
+    else if (r == 3) k = KB_BLASTER;
+    if (k) post_key(k);
 }
 #else
 volatile uint8_t kcode;     /* код из прерывания клавиатуры, | 0200 — по вектору 0274 */
@@ -101,7 +104,6 @@ asm("	.text\n"
     "_kintrti:\n"
     "	rti\n");
 
-extern uint8_t ftick;       /* main.c */
 static uint8_t kseen;       /* после кода стрелки разряд 6 уже показал нажатие */
 static uint8_t kt;          /* ftick кода стрелки, потом — последнего «нажато» */
 
@@ -155,11 +157,7 @@ void input_frame(void)
             kdir = 0;
             kjump = 0;
             uint8_t k = command(c7);
-            if (k)
-            {
-                KEY = k;
-                KEY_NEW = 0xFF;
-            }
+            if (k) post_key(k);
         }
         }
         if (arrow)
@@ -203,11 +201,10 @@ void input_frame(void)
         {
             if (!jbtn)
             {
-                uint8_t k = 0x21;
-                if (j & 4) k = 0x3A;
-                else if (j & 1) k = 0x38;
-                KEY = k;
-                KEY_NEW = 0xFF;
+                uint8_t k = KB_BLASTER;
+                if (j & 4) k = KB_DYNAMITE;
+                else if (j & 1) k = KB_FLARE;
+                post_key(k);
             }
             jbtn = 1;
         }

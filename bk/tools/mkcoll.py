@@ -1,8 +1,10 @@
 # Таблицы оверлея TI готовыми данными: столкновения (coll.c, без кода coll_init на БК), exp4, nab
 # и файл RENDER.DAT — таблицы сегмента 7 страницы TI с 0174000 (PPM, PPC, CONV, CK, CB, ISA; как в ti.c).
+# Рядом с colltab.c — anim.h: список анимированных символов для ядра (screen.c) и стенда (coll.c).
 # python3 -I tools/mkcoll.py gen/colltab.c gen/RENDER.DAT
-import struct, sys
+import os, struct, sys
 
+# символы, глифы которых меняет игра (вывод отслеживает их клетки)
 ANIM = [1, 2, 3, 4, 5, 6, 7, 8, 0x0C, 0x1A, 0x1B, 0x1C, 0x1D, 0x2F, 0x30,
         0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B,
         0x5D, 0x5E, 0x5F, 0x66, 0x75, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F]
@@ -56,6 +58,9 @@ with open(sys.argv[1], 'w') as f:
         f.write('  {\n%s\n  },\n' % ',\n'.join('    ' + ', '.join('%d' % x for x in bsh[k][i:i + 16]) for i in range(0, 256, 16)))
     f.write('};\n')
     f.write(arr('uint8_t exp4[16]', exp4) + arr('uint8_t nab[16] __attribute__((aligned(2)))', nab))
+with open(os.path.join(os.path.dirname(sys.argv[1]), 'anim.h'), 'w') as f:
+    f.write('// Создано tools/mkcoll.py: символы, глифы которых меняет игра\n#pragma once\n')
+    f.write('constexpr uint8_t NANIM = %d;\n#define ANIM_CHARS %s\n' % (len(ANIM), ', '.join('0x%02X' % c for c in ANIM)))
 # PPM, PPC — со сдвигом на 128: pa (tiasm.s) берёт их с середины индексом со знаком
 rot = lambda t: t[128:] + t[:128]
 ti7 = bytes(rot(ppm) + rot(ppc) + rot(conv[0]) + rot(conv[1]) + ck + cb + isa)

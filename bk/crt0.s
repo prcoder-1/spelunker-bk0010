@@ -1,4 +1,5 @@
 / Точка входа ядра: стек под 01000, ловушки — отчёт, обнуление bss
+	.include "defs.inc"
 	.text
 	.globl _main, ___main, _start, ___bss_start, ___bss_end
 	.globl _vram_clear, _text_at, _is_bk11, _pal_reg, _cur_page, _stop_entry, _stop_restart
@@ -45,7 +46,7 @@ trap4:	movb	$'B, tmsg
 	mov	$01330, @$0177664
 	tstb	_is_bk11
 	beq	2f
-	mov	$017400, @$0177716	/ окно 040000 — страница 5
+	mov	$MEM5, @$0177716	/ окно 040000 — страница 5
 	mov	_pal_reg, r0
 	bis	$040000, r0		/ страница 5 видна, кадровое прерывание выключено
 	mov	r0, @$0177662
